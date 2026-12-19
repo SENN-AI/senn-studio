@@ -145,7 +145,7 @@ async function selectAppearance(w, id) {
   assert.equal(await group.locator('[aria-pressed=true]').count(), 1)
   assert.equal(await option.getAttribute('aria-pressed'), 'true')
 }
-async function layouts({ w, app, log }, appearance) {
+async function layouts({ w, app, log }, appearance, connected) {
   for (const [x, y, scale] of [
     [1366, 768, 1],
     [1366, 768, 1.5],
@@ -168,13 +168,30 @@ async function layouts({ w, app, log }, appearance) {
       return frame && media && ['left', 'top', 'right', 'bottom'].every((k) => Math.abs(frame[k] - media[k]) < 2)
     })
     await w.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    const name = appearance + '-' + x + '-' + scale
+    const name = (connected ? '' : 'disconnected-') + appearance + '-' + x + '-' + scale
     const report = await w.evaluate(() => {
       const canvas = document.querySelector('.canvas')
       const rect = (s) => document.querySelector(s).getBoundingClientRect()
+      const hint = document.querySelector('.op-pane .cue-hint')
+      const controls = document.querySelectorAll('.op-pane .cue-buttons button')
+      const viewport = hint.closest('.desk-content').getBoundingClientRect()
+      const copy = document.querySelector('.onboarding-step[data-step="2"] button')
+      const visible = (el) => {
+        const r = el.getBoundingClientRect()
+        return el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+          el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+      }
+      const inView = (el) => {
+        const r = el.getBoundingClientRect()
+        return visible(el) && r.top >= viewport.top && r.bottom <= viewport.bottom &&
+          r.left >= viewport.left && r.right <= viewport.right
+      }
+      const cue = hint.getBoundingClientRect()
       return {
         width: innerWidth,
         height: innerHeight,
+        step: document.querySelector('.onboarding-step[data-state=current]').dataset.step,
+        copy: copy ? visible(copy) && !copy.disabled : null,
         overflow: canvas.scrollWidth - canvas.clientWidth,
         guide: [...document.querySelectorAll('.onboarding-step')].filter((step) =>
           step.scrollWidth <= step.clientWidth && step.getBoundingClientRect().right <= rect('.canvas').right,
@@ -184,7 +201,9 @@ async function layouts({ w, app, log }, appearance) {
         exports: rect('.exports').bottom <= rect('.transport').top,
         panic: rect('.panic').bottom <= innerHeight,
         common: rect('.cue-buttons').bottom <= rect('.transport').top,
-        cueHint: rect('.op-pane .cue-hint').bottom <= rect('.op-pane').bottom,
+        cueHint: cue.bottom <= rect('.op-pane').bottom && inView(hint),
+        cueClearance: viewport.bottom - cue.bottom,
+        cueControls: controls.length === 4 && [...controls].every(inView),
         shortcuts: innerHeight < 680 || rect('.pinned').bottom <= rect('.op-pane').bottom,
         publish: rect('.publish .primary').bottom <= rect('.transport').top,
       }
@@ -192,7 +211,8 @@ async function layouts({ w, app, log }, appearance) {
     await log('layout', { name, ...report })
     assert(
       report.toolbar && report.split && report.exports && report.overflow === 0 && report.guide === 3 &&
-        report.panic && report.common && report.cueHint && report.shortcuts && report.publish,
+        report.panic && report.common && report.cueHint && report.cueControls && report.shortcuts && report.publish &&
+        report.step === (connected ? '3' : '2') && report.copy === (connected ? null : true),
       JSON.stringify(report),
     )
     await snapshot(app, w, name)
@@ -442,12 +462,18 @@ async function pasteSchedule(a) {
   assert(!s.live.visible)
   assert.equal(await button('预览BP').getAttribute('aria-pressed'), 'true')
   await button('预览对阵').click()
-  const page = await openOutput()
-  for (const id of ['dark', 'light']) {
-    await selectAppearance(w, id)
-    await button('直播台').click()
-    await layouts(a, id)
+  const checkLayouts = async (connected) => {
+    await onboarding.getByText(connected ? '2 / 3' : '1 / 3', { exact: true }).waitFor()
+    for (const id of ['dark', 'light']) {
+      await selectAppearance(w, id)
+      await button('直播台').click()
+      await layouts(a, id, connected)
+    }
   }
+  assert.equal((await monitor()).connected, 0)
+  await checkLayouts(false)
+  const page = await openOutput()
+  await checkLayouts(true)
   await switchTools(a)
   const start = performance.now()
   await w.locator('.publish .primary').click()

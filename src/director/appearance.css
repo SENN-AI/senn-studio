@@ -177,7 +177,7 @@
 .director .cue-buttons button { border-radius: 28px; }
 .director .onboarding-bar {
   --onboarding-ok: var(--ok);
-  padding: 8px 12px;
+  padding-inline: 12px;
   border: 1px solid var(--rule);
   border-radius: 16px;
 }

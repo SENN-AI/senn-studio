@@ -299,6 +299,7 @@ type Studio = {
   config: MediaConfig;
   command: MediaCommand | null;
   status: MediaStatus | null;
+  reports: (MediaStatus & { elapsed: number })[];
   visible: boolean;
   template: string;
   render: () => void;
@@ -344,8 +345,9 @@ describe('离线 Chromium 真实解码与控制台交互', () => {
       const root = bundle.createRoot(document.querySelector('main')!);
       const el = bundle.createElement;
       let counter = 0;
+      let dispatched = performance.now();
       const state: Studio = {
-        config, visible: false, template: 'holding', status: null, messages: [],
+        config, visible: false, template: 'holding', status: null, reports: [], messages: [],
         command: { id: 'old', action: 'pause' },
         audio(id, seconds) {
           const size = Math.round(8000 * seconds);
@@ -368,7 +370,10 @@ describe('离线 Chromium 真实解码与控制台交互', () => {
           return { id, name: id, url: URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })) };
         },
         dispatch(action, value, id) {
+          // 短暂状态可能在下一次跨进程读取前结束，只保留本次命令的回报。
+          state.reports = [];
           state.command = { action, value, id: id ?? String(++counter) };
+          dispatched = performance.now();
           bundle.flushSync(state.render);
         },
         render() {
@@ -382,7 +387,10 @@ describe('离线 Chromium 真实解码与控制台交互', () => {
           };
           if (panel) root.render(el('div', {}, el(bundle.MediaPanel, props), el(bundle.Mixer, props)));
           else root.render(el(bundle.MediaPlayer, { config, command, visible, template,
-            report(next) { state.status = next; },
+            report(next) {
+              state.status = next;
+              state.reports.push({ ...next, elapsed: performance.now() - dispatched });
+            },
           }));
         },
       };
@@ -430,23 +438,83 @@ describe('离线 Chromium 真实解码与控制台交互', () => {
     expect(await page.evaluate(() => studio.status)).toMatchObject({ muted: true, channels: {}, ducked: false });
   }, 15000);
 
+  function observeAudio() {
+    return page.evaluateHandle(() => {
+      const players = new Map<string, HTMLAudioElement>();
+      const observed = { overlap: false, earlyRecovery: false, endedAt: -1 };
+      function checkMix() {
+        const { pause, victory } = studio.status!.channels;
+        if (victory && Math.round(players.get('bp')!.volume * 100) !== 20) observed.earlyRecovery = true;
+        if (pause?.state !== 'fading' || victory?.state !== 'playing') return;
+        const old = players.get('pause')!;
+        const next = players.get('victory')!;
+        if (!old.paused && !next.paused && !old.muted && !next.muted &&
+            old.volume > 0 && old.volume < 1 && next.volume > 0) observed.overlap = true;
+      }
+      // 音频元素未挂入 DOM。仅在本页为它们注册原生事件，保留原始播放调用和返回值。
+      const play = HTMLAudioElement.prototype.play;
+      HTMLAudioElement.prototype.play = function () {
+        const entry = Object.entries(studio.config.playlists).find(([, list]) => list.some(t => t.url === this.src));
+        if (entry) players.set(entry[0], this);
+        this.addEventListener('volumechange', checkMix);
+        if (entry?.[0] === 'effect') {
+          // 在播放器的 onended 清空 src 之前读取实际播到的位置。
+          this.addEventListener('ended', event => {
+            if (event.isTrusted && this.ended) observed.endedAt = this.currentTime;
+          }, { capture: true, once: true });
+        }
+        return play.call(this);
+      };
+      return observed;
+    });
+  }
+
   it('WAV 播放时交叉淡化，压低 BP 后恢复，短音效自然停止', async () => {
     await mount();
+    const audio = await observeAudio();
     await send('bp');
     await page.waitForFunction(() => studio.status?.channels.bp?.gain === 100);
     await send('pause');
-    await page.waitForFunction(() => studio.status?.channels.bp?.gain === 20);
+    await page.waitForFunction(() => studio.status?.channels.bp?.gain === 20 &&
+      studio.status.channels.pause?.state === 'playing' && studio.status.channels.pause.gain === 100);
     await send('victory');
-    expect(await page.evaluate(() => studio.status?.channels.pause?.state)).toBe('fading');
     await playing('victory');
-    await send('stop');
-    await page.waitForFunction(() => studio.status?.channels.bp?.gain === 100);
-    await page.evaluate(() => {
-      studio.config = { ...studio.config, playlists: { ...studio.config.playlists, effect: [studio.audio('铃声', 0.6)] } };
-      studio.dispatch('effect');
+    await page.waitForFunction(() => !studio.status?.channels.pause && studio.status?.channels.victory?.gain === 100);
+    const { reports, fadeOutMs } = await page.evaluate(() => {
+      const reports = studio.reports;
+      studio.dispatch('stop');
+      return { reports, fadeOutMs: studio.config.fadeOutMs };
     });
-    await playing('effect');
+    const outgoing = reports.find(s => s.channels.victory)?.channels.pause;
+    expect(outgoing?.state).toBe('fading');
+    expect(outgoing?.gain).toBeGreaterThan(0);
+    // 命令开始与首次移除均在页面内打点，使用和 Ramp 相同的单调时钟。
+    expect(reports.find(s => !s.channels.pause)?.elapsed).toBeGreaterThanOrEqual(fadeOutMs);
+    expect(reports.at(-1)?.channels).toMatchObject({ victory: { state: 'playing', gain: 100 }, bp: { gain: 20 } });
+    expect(reports.filter(s => !s.ducked || s.channels.bp?.gain !== 20)).toEqual([]);
+    await page.waitForFunction(() => studio.status?.channels.bp?.gain === 100 && !studio.status.channels.victory);
+    const stopping = await page.evaluate(() => studio.reports);
+    expect(stopping.find(s => !s.channels.victory)?.elapsed).toBeGreaterThanOrEqual(fadeOutMs);
+    expect(stopping.filter(s => s.channels.victory && (!s.ducked || s.channels.bp?.gain !== 20))).toEqual([]);
+    expect(stopping.at(-1)).toMatchObject({ ducked: false, channels: { bp: { state: 'playing', gain: 100 } } });
+    expect(await audio.jsonValue()).toMatchObject({ overlap: true, earlyRecovery: false });
+    const seconds = 0.6;
+    await page.evaluate(seconds => {
+      studio.config = { ...studio.config, playlists: { ...studio.config.playlists, effect: [studio.audio('铃声', seconds)] } };
+      studio.dispatch('effect');
+    }, seconds);
     await page.waitForFunction(() => !studio.status?.channels.effect);
+    const effects = await page.evaluate(() => studio.reports);
+    const start = effects.findIndex(s => s.channels.effect?.state === 'playing');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const end = effects.find((s, i) => i > start && !s.channels.effect);
+    expect(end).toBeDefined();
+    // 以首个 playing 的媒体位置扣除已播部分，按整毫秒向上取整消除时钟量化误差。
+    const remaining = seconds - effects[start].channels.effect!.position;
+    expect(Math.ceil(end!.elapsed - effects[start].elapsed)).toBeGreaterThanOrEqual(remaining * 1000);
+    // 8 kHz PCM 的终点允许一个采样周期的误差。
+    expect(Math.abs((await audio.jsonValue()).endedAt - seconds)).toBeLessThanOrEqual(1 / 8000);
+    expect(await page.evaluate(() => studio.status?.warningId)).toBe(0);
     await send('game');
     await page.waitForFunction(() => !studio.status?.channels.bp);
   }, 15000);

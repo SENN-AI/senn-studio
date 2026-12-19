@@ -2,7 +2,8 @@
 /dist/
 /data/
 /exports/
-/releases/
+/releases/*
+!/releases/README.md
 /backups/
 /logs/
 /skills/

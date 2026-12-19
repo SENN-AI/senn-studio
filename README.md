@@ -2,11 +2,15 @@
 
 [![CI](https://github.com/SENN-AI/senn-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/SENN-AI/senn-studio/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-SENN Studio 是一款面向电竞赛事的 Windows 导播台。一次粘贴全天赛程，按场次导入地图 BP，通过一个 OBS 浏览器来源播出画面和声音。比赛开始时点「进游戏」即可交还游戏画面，无需逐回合填比分。导播台预览始终静音，编辑草稿不会改变正在播出的版本。
+SENN Studio 是一款电竞赛事导播台，通过一个 OBS 浏览器来源播出画面和声音。导播台内的预览始终静音，编辑草稿不会改变正在播出的版本。
 
-**[下载 Windows x64 候选版 v1.0.0-rc.5](https://github.com/SENN-AI/senn-studio/releases/download/v1.0.0-rc.5/CSPL-Director-1.0.0-rc.5-x64.exe)** · [预发布说明](https://github.com/SENN-AI/senn-studio/releases/tag/v1.0.0-rc.5) · [查看正式版 v0.3.0](https://github.com/SENN-AI/senn-studio/releases/tag/v0.3.0)
+| 用途 | 从哪里打开 |
+| --- | --- |
+| 日常打开 · Windows x64 | **[下载候选版 v1.0.0-rc.5](https://github.com/SENN-AI/senn-studio/releases/download/v1.0.0-rc.5/CSPL-Director-1.0.0-rc.5-x64.exe)**，安装后从开始菜单或桌面打开「CSPL 导播台」，使用本机工作库 |
+| 临时预览 · Mac | 首次按[源码与验证](#源码与验证)完成安装，再从 Finder 双击根目录的 [预览 SENN Studio（临时库）.command](预览%20SENN%20Studio（临时库）.command)。每次新建临时库，输出地址看终端。请先退出已有导播台 |
+| 开发 · Mac / Windows | 首次执行 `node senn setup`，日常用 `node senn dev`，提交前用 `node senn check`。本机打包位置见[安装包目录](releases/README.md) |
 
-当前候选版安装后仍显示为「CSPL 导播台」。本文按钮名称以当前源码为准，已发布版本的名称可能不同。0.3.0 用户请按原版本的说明启动，升级前完整保留旧库。
+目前 Mac 仅支持源码预览和开发，尚无独立安装包。`build/`、`dist/` 是构建文件，`Electron.app` 是开发运行时。源码可能已包含 [RC5 预发布版](https://github.com/SENN-AI/senn-studio/releases/tag/v1.0.0-rc.5)之后的改动。[正式版 v0.3.0](https://github.com/SENN-AI/senn-studio/releases/tag/v0.3.0) 用户请按原版说明启动，升级前完整保留旧库。
 
 ## 第一次使用
 
@@ -44,8 +48,8 @@ node senn setup
 node senn dev
 ```
 
-命令说明见 `node senn` 输出和[隔离开发与验收](CONTRIBUTING.md)。请用「设置 → 退出」退出，再运行 `node senn check`。
+完成 `setup` 后，Mac 也可双击上面的预览脚本代替第二条命令。请保持终端打开，按终端显示的本次地址核对 OBS 输出，勿使用日常端口 3190。用「设置 → 退出」或菜单栏的「退出导播台」结束预览，再运行 `node senn check`。详见[隔离开发与验收](CONTRIBUTING.md)。
 
-Windows 仍可使用「首次安装.bat」和「启动 CSPL OBS.bat」或 `npm start` 启动常规资料库。安装包只支持 Windows x64，Mac 仅提供源码开发流程。
+Windows 源码用户仍可先运行「首次安装.bat」，再用「启动 CSPL OBS.bat」或 `npm start` 打开常规资料库。
 
 详见[维护入口](SOURCE_OF_TRUTH.md)、[贡献指南](CONTRIBUTING.md)、[执行计划](docs/v1-execution.md)、[安全政策](SECURITY.md)及[素材说明](NOTICE.md)。项目代码采用 [MIT 许可](LICENSE)。

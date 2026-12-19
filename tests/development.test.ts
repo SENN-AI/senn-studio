@@ -1,7 +1,10 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
+  rmSync, statSync, symlinkSync, writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
 import { npmCommand, requireWindowsPack } from '../scripts/dev-platform.mjs'
 import { fixture, seed } from '../scripts/desktop-harness.mjs'
@@ -47,10 +50,37 @@ it('新工作区不依赖已装模块，拒绝额外参数和共享依赖目录'
     expect(help.stdout).toContain('node senn setup')
     expect(run('dev', '--port=3190').status).toBe(2)
     expect(run('unknown').status).toBe(2)
+    const missing = run('dev')
+    expect(missing.status).toBe(1)
+    expect(missing.stderr).toContain('node senn setup')
+    expect(existsSync(join(root, 'node_modules'))).toBe(false)
+    expect(existsSync(join(root, 'dist'))).toBe(false)
+
+    if (process.platform === 'darwin') {
+      const name = '预览 SENN Studio（临时库）.command'
+      const command = join(root, name)
+      copyFileSync(new URL('../' + name, import.meta.url), command)
+      expect(statSync(command).mode & 0o100).toBe(0o100)
+      const opened = spawnSync(command, [], {
+        cwd: '/', encoding: 'utf8', timeout: 5000,
+        env: { ...process.env, PATH: '/usr/bin:/bin:' + dirname(process.execPath) },
+      })
+      expect(opened.status).toBe(1)
+      expect(opened.stdout).toContain('独立资料库')
+      expect(opened.stderr).toContain('预览依赖或 Electron 不完整')
+      expect(opened.stderr).toContain('node senn setup')
+      expect(existsSync(join(root, 'node_modules'))).toBe(false)
+    }
 
     const shared = join(root, 'shared')
     mkdirSync(shared)
     writeFileSync(join(shared, 'marker'), 'original')
+    mkdirSync(join(root, 'releases'))
+    symlinkSync(shared, join(root, 'releases/windows'), 'junction')
+    const pack = run('pack')
+    expect(pack.status).toBe(1)
+    expect(pack.stderr).toContain('releases/windows 是链接')
+    rmSync(join(root, 'releases/windows'))
     symlinkSync(shared, join(root, 'node_modules'), 'junction')
     const setup = run('setup')
     expect(setup.status).toBe(1)

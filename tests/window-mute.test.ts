@@ -1,83 +1,8 @@
 import fs from 'node:fs/promises'
-import os from 'node:os'
-import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { exportPng } from '../desktop/capture'
+import { describe, expect, it } from 'vitest'
 
-type WindowRecord = {
-  options: Record<string, unknown>
-  events: string[]
-  mutedCalls: boolean[]
-  loadedUrl: string | undefined
-  executed: string[]
-  destroyed: boolean
-}
-
-const harness = vi.hoisted(() => ({
-  windows: [] as WindowRecord[],
-}))
-
-vi.mock('electron', () => {
-  class FakeImage {
-    isEmpty() {
-      return false
-    }
-    getSize() {
-      return { width: 1920, height: 1080 }
-    }
-    toPNG() {
-      return Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
-    }
-    resize() {
-      return this
-    }
-  }
-  class BrowserWindow {
-    record: WindowRecord
-    webContents: {
-      setAudioMuted: (muted: boolean) => void
-      executeJavaScript: (code: string) => Promise<boolean>
-      capturePage: () => Promise<FakeImage>
-    }
-    constructor(options: Record<string, unknown>) {
-      this.record = {
-        options,
-        events: [],
-        mutedCalls: [],
-        loadedUrl: undefined,
-        executed: [],
-        destroyed: false,
-      }
-      this.webContents = {
-        setAudioMuted: (muted) => {
-          this.record.mutedCalls.push(muted)
-          this.record.events.push('setAudioMuted:' + String(muted))
-        },
-        executeJavaScript: async (code) => {
-          this.record.executed.push(code)
-          this.record.events.push('executeJavaScript')
-          return true
-        },
-        capturePage: async () => {
-          this.record.events.push('capturePage')
-          return new FakeImage()
-        },
-      }
-      harness.windows.push(this.record)
-    }
-    async loadURL(url: string) {
-      this.record.loadedUrl = url
-      this.record.events.push('loadURL')
-    }
-    destroy() {
-      this.record.destroyed = true
-      this.record.events.push('destroy')
-    }
-  }
-  return { BrowserWindow }
-})
-
+const captureSourcePath = fileURLToPath(new URL('../desktop/capture.ts', import.meta.url))
 const mainSourcePath = fileURLToPath(new URL('../desktop/main.ts', import.meta.url))
 const failureSourcePath = fileURLToPath(new URL('../desktop/failure.ts', import.meta.url))
 
@@ -202,33 +127,22 @@ function validateMainWindowMute(source: string) {
 }
 
 describe('桌面捕获与主窗口静音契约', () => {
-  let root = ''
-
-  beforeEach(async () => {
-    harness.windows.length = 0
-    root = await fs.mkdtemp(path.join(os.tmpdir(), 'senn-window-mute-'))
-    await fs.mkdir(path.join(root, 'exports'), { recursive: true })
-  })
-
-  afterEach(async () => {
-    if (root) await fs.rm(root, { recursive: true, force: true })
-  })
-
+  // verify-holding-art exercises these constraints against the real offscreen window and PNG.
   it('创建捕获窗后、加载页面前调用 webContents.setAudioMuted(true)', async () => {
-    const filename = await exportPng('http://127.0.0.1:3456', root, 'live')
-    expect(filename).toMatch(/^CSPL-live-\d+\.png$/)
-    expect(harness.windows).toHaveLength(1)
-    const window = harness.windows[0]!
-    expect(window.options).toMatchObject({ show: false, frame: false })
-    expect(window.options.webPreferences).toMatchObject({ offscreen: true, sandbox: true })
-    expect(window.mutedCalls).toEqual([true])
-    expect(window.loadedUrl).toBe('http://127.0.0.1:3456/studio?capture=live')
-    expect(window.executed).toContain('window.imageReady')
-    expect(window.events.indexOf('setAudioMuted:true')).toBeLessThan(window.events.indexOf('loadURL'))
-    expect(window.events.indexOf('setAudioMuted:true')).toBeLessThan(window.events.indexOf('capturePage'))
-    expect(window.destroyed).toBe(true)
-    const png = await fs.readFile(path.join(root, 'exports', filename))
-    expect(png.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const source = stripComments(await readSource(captureSourcePath))
+    expect(source.match(/new\s+BrowserWindow\s*\(/g)).toHaveLength(1)
+    for (const option of ['show: false', 'frame: false', 'offscreen: true', 'sandbox: true'])
+      expect(source).toContain(option)
+    expect(source.match(/win\.webContents\.setAudioMuted\([^)]*\)/g)).toEqual(['win.webContents.setAudioMuted(true)'])
+    const mute = source.indexOf('win.webContents.setAudioMuted(true)')
+    const load = source.indexOf("win.loadURL(origin + '/studio?capture=' + encodeURIComponent(mode))")
+    const ready = source.indexOf("executeJavaScript('window.imageReady')")
+    const capture = source.indexOf("sendCommand('Page.captureScreenshot'")
+    expect(mute).toBeGreaterThanOrEqual(0)
+    expect(load).toBeGreaterThan(mute)
+    expect(ready).toBeGreaterThan(load)
+    expect(capture).toBeGreaterThan(ready)
+    expect(source).toMatch(/finally\s*\{\s*win\.destroy\(\)/)
   })
 
   it('主窗口创建 helper 必调用 win.webContents.setAudioMuted(true)，删除调用时校验失败', async () => {

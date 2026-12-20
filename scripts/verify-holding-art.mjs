@@ -86,7 +86,60 @@ export async function verifyHoldingArt(a, root) {
   }
   async function capture(mode) {
     const name = await w.evaluate(() => window.director.command('export', 'live'))
-    await log('holding-export', { name, ...holdingPixels(await readFile(join(root, 'exports', name)), mode) })
+    assert.match(name, /^CSPL-live-\d+\.png$/)
+    const bytes = await readFile(join(root, 'exports', name))
+    assert.deepEqual(bytes.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const samples = holdingPixels(bytes, mode)
+    await log('holding-export', { name, ...samples })
+    return samples.patches
+  }
+  async function captureOnSmallScreen(reference) {
+    const dimensions = () =>
+      Promise.all([w, page].map(p => p.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])))
+    const probe = await a.app.evaluateHandle(({ app, BrowserWindow }, origin) => {
+      const main = BrowserWindow.getAllWindows().find(win => win.webContents.getURL() === origin + '/studio')
+      const zoom = main.webContents.getZoomFactor()
+      main.webContents.setZoomFactor(1.25)
+      const state = { windows: 0, shown: false }
+      function constrain(_, win) {
+        state.windows++
+        if (!win.webContents.isOffscreen()) return
+        win.setContentSize(1024, 768)
+        state.host = win.getContentSize()
+        state.shown = win.isVisible()
+        win.once('show', () => { state.shown = true })
+        win.webContents.once('did-start-loading', () => { state.muted = win.webContents.isAudioMuted() })
+        win.webContents.once('did-finish-load', () => {
+          state.live = win.webContents.getURL() === origin + '/studio?capture=live'
+          state.zoom = win.webContents.getZoomFactor()
+        })
+        win.once('closed', () => { state.closed = true })
+      }
+      app.on('browser-window-created', constrain)
+      return {
+        state,
+        restore() {
+          app.off('browser-window-created', constrain)
+          main.webContents.setZoomFactor(zoom)
+        },
+      }
+    }, a.origin)
+    try {
+      const before = await dimensions()
+      const patches = await capture('custom')
+      const info = await probe.evaluate(p => p.state)
+      await log('holding-small-screen', { ...info, before })
+      assert.equal(info.windows, 1)
+      assert(info.host[0] > 0 && info.host[0] <= 1024 && info.host[1] > 0 && info.host[1] <= 768)
+      assert.equal(Math.round(info.zoom * 100), 125)
+      assert(info.muted && !info.shown && info.closed && info.live)
+      assert.deepEqual(await dimensions(), before)
+      // A zoomed crop can retain teal at every point but shift the gradient.
+      assert(patches.every(([, , b], i) => Math.abs(b - reference[i][2]) <= 2), 'Export gradient shifted')
+    } finally {
+      await probe.evaluate(p => p.restore())
+      await probe.dispose()
+    }
   }
   async function captureWithSlowAsset(mode, path) {
     // Delay only the export window's real CSS image request, never the screenshot.
@@ -122,8 +175,9 @@ export async function verifyHoldingArt(a, root) {
     await image.decode()
   })
   await output('holding-custom', 'custom')
-  await capture('custom')
+  const reference = await capture('custom')
   await captureWithSlowAsset('custom', '/assets/teal.png')
+  await captureOnSmallScreen(reference)
 
   await action('break')
   await ack('default holding')

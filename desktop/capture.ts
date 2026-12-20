@@ -2,11 +2,14 @@ import { BrowserWindow } from 'electron'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
+const width = 1920
+const height = 1080
+
 export async function exportPng(origin: string, root: string, mode: string) {
   const win = new BrowserWindow({
     show: false,
-    width: 1920,
-    height: 1080,
+    width,
+    height,
     useContentSize: true,
     enableLargerThanScreen: true,
     frame: false,
@@ -15,15 +18,28 @@ export async function exportPng(origin: string, root: string, mode: string) {
   try {
     win.webContents.setAudioMuted(true)
     await win.loadURL(origin + '/studio?capture=' + encodeURIComponent(mode))
+    // The OS can clamp a hidden window. Override only its rendering surface, without
+    // changing the origin's shared zoom or resizing a cropped native screenshot.
+    const zoom = win.webContents.getZoomFactor()
+    const protocol = win.webContents.debugger
+    protocol.attach()
+    await protocol.sendCommand('Emulation.setDeviceMetricsOverride', {
+      mobile: false,
+      width: Math.round(width * zoom),
+      height: Math.round(height * zoom),
+      deviceScaleFactor: 1 / zoom,
+    })
     await win.webContents.executeJavaScript('window.imageReady')
-    const image = await win.webContents.capturePage()
-    if (image.isEmpty()) throw Error('捕获画面为空')
+    const [vw, vh, ratio] = await win.webContents.executeJavaScript('[innerWidth, innerHeight, devicePixelRatio]')
+    if (vw !== width || vh !== height || Math.round(vw * ratio) !== width)
+      throw Error(`导出视口异常 ${vw}×${vh}，像素比 ${ratio}，缩放 ${zoom}`)
+    const { data } = await protocol.sendCommand('Page.captureScreenshot', { format: 'png' })
+    const png = Buffer.from(data, 'base64')
+    if (png.length < 24) throw Error('捕获画面为空')
+    const w = png.readUInt32BE(16)
+    const h = png.readUInt32BE(20)
+    if (w !== width || h !== height) throw Error(`导出 PNG 尺寸异常 ${w}×${h}，视口 ${vw}×${vh}，缩放 ${zoom}`)
     const filename = 'CSPL-' + mode + '-' + Date.now() + '.png'
-    const size = image.getSize()
-    const png =
-      size.width === 1920 && size.height === 1080
-        ? image.toPNG({ scaleFactor: 1 })
-        : image.resize({ width: 1920, height: 1080, quality: 'best' }).toPNG({ scaleFactor: 1 })
     await fs.writeFile(path.join(root, 'exports', filename), png, { flag: 'wx' })
     return filename
   } finally {

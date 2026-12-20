@@ -52,30 +52,25 @@ export function holdingPixels(bytes, mode) {
   return samples
 }
 
-async function redClip(page) {
-  return page.evaluate(async () => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 320
-    canvas.height = 180
-    const ctx = canvas.getContext('2d')
-    const stream = canvas.captureStream(12)
-    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' })
-    const clip = new Promise((resolve, reject) => {
-      recorder.ondataavailable = e => resolve(e.data)
-      recorder.onerror = e => reject(e.error)
-    })
-    recorder.start()
-    const end = performance.now() + 2000
-    while (performance.now() < end) {
-      ctx.fillStyle = '#e02020'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-      await new Promise(requestAnimationFrame)
-    }
-    recorder.stop()
-    stream.getTracks().forEach(track => track.stop())
-    return Array.from(new Uint8Array(await (await clip).arrayBuffer()))
-  })
-}
+// Pre-encode the silent fixture so the output page only needs to play video.
+// ffmpeg -f lavfi -i color=red:s=320x180:r=2:d=8 -an -c:v libvpx -threads 1 -map_metadata -1 -flags:v +bitexact -fflags +bitexact red.webm
+const redClip = Buffer.from(`
+GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAQYEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZU
+rmtTrIHGTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggQC7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBNgIRM
+YXZmV0GETGF2ZkSJiEC/QAAAAAAAFlSua9iuAQAAAAAAAE/XgQFzxYgAAAAAAAAAAZyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+OD
+hB3NZQDgkbCCAUC6gbSagQJVsIRVuYEBVe6BAOwBAAAAAAAAAgAAElTDZ9Bzc81jwItjxYgAAAAAAAAAAWfImEWjh0VOQ09ERVJE
+h4tMYXZjIGxpYnZweGfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDguMDAwMDAwMDAwAB9DtnVB3+eBAKNApIEAAIDQDwCdASpAAbQA
+AEcIhYWIhYSIAgICdaoD+AP6Aga2pPcGgWSfa9ubJzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7
+Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jzh7Jy4A/v1u8//jmTcwxP+Obf/xYTwOKMj/8VEA
+o52BAfQAsQIABRCsABgAGFgv9AAIgAQzX61yT5WAAKOdgQPoALECAAUQrAAYABhYL/QACIAEM1+tck+VgACjnYEF3ACxAgAFEKwA
+GAAYWC/0AAiABDNfrXJPlYAAo52BB9AAsQIABRCsABgAGFgv9AAIgAQzX61yT5WAAKOdgQnEALECAAUQrAAYABhYL/QACIAEM1+t
+ck+VgACjnYELuACxAgAFEKwAGAAYWC/0AAiABDNfrXJPlYAAo5yBDawAkQIABRAQFGAAYWC/0AAiABDNfrXJPlYAo52BD6AAsQIA
+BRCsABgAGFgv9AAIgAQzX61yT5WAAKOdgRGUALECAAUQrAAYABhYL/QACIAEM1+tck+VgACjnYETiACxAgAFEKwAGAAYWC/0AAiA
+BDNfrXJPlYAAH0O2dUCf54IVfKOdgQAAALECAAUQrAAYABhYL/QACIAEM1+tck+VgACjnYEB9ACxAgAFEKwAGAAYWC/0AAiABDNf
+rXJPlYAAo52BA+gAsQIABRCsABgAGFgv9AAIgAQzX61yT5WAAKOdgQXcALECAAUQrAAYABhYL/QACIAEM1+tck+VgACjnYEH0ACx
+AgAFEKwAGAAYWC/0AAiABDNfrXJPlYAAHFO7a5G7j7OBALeK94EB8YIBePCBAw==
+`, 'base64')
 
 export async function verifyHoldingArt(a, root) {
   const { w, call, action, ack, log } = a
@@ -190,12 +185,11 @@ export async function verifyHoldingArt(a, root) {
   await capture('default')
   await captureWithSlowAsset('default', '/holding/cspl-holding-masks.svg')
 
-  const bytes = Buffer.from(await redClip(page))
-  await writeFile(join(root, 'data/assets/videos/red.webm'), bytes)
+  await writeFile(join(root, 'data/assets/videos/red.webm'), redClip)
   const { studio, revision } = await call('studio')
   studio.book.events[0].profile.media.videos = [{
     id: 'red', name: 'red.webm', url: '/assets/videos/red.webm', mimeType: 'video/webm',
-    sizeBytes: bytes.length, visible: true, muted: true,
+    sizeBytes: redClip.length, visible: true, muted: true,
   }]
   const saved = await call('studio', { studio, revision }, 'PUT')
   await action('break')

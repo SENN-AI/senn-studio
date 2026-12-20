@@ -1,4 +1,4 @@
-param([string]$Title = '')
+param([string]$Title = '', [int]$WatchPid)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -7,6 +7,15 @@ if (!$IsWindows -or ![Environment]::Is64BitProcess -or [Environment]::UserName -
 }
 if ([Environment]::GetFolderPath('LocalApplicationData') -ne $env:LOCALAPPDATA -or
     [Environment]::GetFolderPath('ApplicationData') -ne $env:APPDATA) { throw 'Unexpected profile' }
+if ($PSBoundParameters.ContainsKey('WatchPid')) {
+  if ($Title -or $WatchPid -le 0) { throw 'Invalid process watch' }
+  $main = [Diagnostics.Process]::GetProcessById($WatchPid)
+  # Keep this process handle across quit, even if Windows reuses the PID.
+  $null = $main.Handle
+  [Console]::WriteLine($main.MainModule.FileName)
+  if (!$main.WaitForExit(30000)) { throw "Electron PID $WatchPid did not exit" }
+  exit $main.ExitCode
+}
 if ([Diagnostics.Process]::GetProcessesByName('CSPL-Director').Length) { throw 'Director is running' }
 
 Add-Type -Name Desktop -Namespace Acceptance -MemberDefinition @'

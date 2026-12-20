@@ -19,6 +19,7 @@ const legacyUrl = 'https://github.com/SENN-AI/senn-studio/releases/download/v1.0
 const legacyHash = '7dc6f5dbaffcb9c18ac489128fea77babdac3df6b31249eb3074242d0972675e'
 const executable = 'CSPL-Director.exe'
 const uninstaller = 'Uninstall CSPL-Director.exe'
+const inspector = ['-NoProfile', '-NonInteractive', '-STA', '-File', 'scripts/inspect-installer.ps1']
 
 export function checkHost(env, platform, arch) {
   assert(platform === 'win32' && arch === 'x64', 'Requires hosted Windows x64')
@@ -97,7 +98,7 @@ export function checkRegistration({ records, links }, dir, product) {
 }
 
 async function inspect(dir, product, title = '', probe = () => {}) {
-  const args = ['-NoProfile', '-NonInteractive', '-STA', '-File', 'scripts/inspect-installer.ps1']
+  const args = [...inspector]
   if (title) args.push('-Title', title)
   const host = spawn('pwsh', args, { stdio: ['pipe', 'pipe', 'inherit'] })
   const done = once(host, 'close')
@@ -126,16 +127,37 @@ function nsis(path, expected, dir, remove, title = '') {
   else assert.equal(result.status, 0)
 }
 
+export function checkLaunch(launcher, { pid, ppid, ...identity }, exe, version) {
+  assert.deepEqual(identity, { exe, arch: 'x64', packaged: true, version })
+  assert(Number.isSafeInteger(pid) && pid > 0)
+  assert(Number.isSafeInteger(launcher.pid) && launcher.pid > 0)
+  assert.equal(launcher.exitCode, null)
+  assert.equal(launcher.signalCode, null)
+  if (launcher.spawnfile === exe) {
+    assert.equal(pid, launcher.pid)
+    return
+  }
+  // Playwright launches packaged Electron via shell: true on Windows.
+  assert.equal(launcher.spawnfile.toLowerCase(), 'c:\\windows\\system32\\cmd.exe')
+  assert.notEqual(pid, launcher.pid)
+  assert.equal(ppid, launcher.pid, 'Electron must be a direct child of the Playwright shell')
+}
+
 async function smoke(dir, root, product, marker) {
   const { launch, freePort, until } = await import('./desktop-harness.mjs')
   const port = await freePort()
   assert.notEqual(port, 3190)
   const exe = join(dir, executable)
   const { app, w, run, monitor, call } = await launch(root, port, exe)
-  const child = app.process()
+  const launcher = app.process()
+  let watched
   await run(async () => {
-    const info = await app.evaluate(({ app }) => [process.pid, process.execPath, process.arch, app.isPackaged, app.getVersion()])
-    assert.deepEqual(info, [child.pid, exe, 'x64', true, product.version])
+    const info = await app.evaluate(({ app }) => ({
+      pid: process.pid, ppid: process.ppid, exe: process.execPath,
+      arch: process.arch, packaged: app.isPackaged, version: app.getVersion(),
+    }))
+    console.log({ launcher: launcher.spawnfile, launcherPid: launcher.pid, ...info })
+    checkLaunch(launcher, info, exe, product.version)
     assert.equal(await w.title(), product.name)
     assert.equal((await w.evaluate(() => window.director.command('info'))).root, root)
     if (marker) {
@@ -159,10 +181,18 @@ async function smoke(dir, root, product, marker) {
     await until(() => activation.evaluate(state => state.received), 'second-instance')
     assert.equal(app.windows().length, 1)
     assert.equal((await monitor()).live.visible, false)
+    // Acquire the main process handle before run() requests a graceful quit.
+    const watcher = spawn('pwsh', [...inspector, '-WatchPid', String(info.pid)], { stdio: ['ignore', 'pipe', 'inherit'] })
+    watched = once(watcher, 'close')
+    const lines = createInterface({ input: watcher.stdout })
+    const { value } = await lines[Symbol.asyncIterator]().next()
+    assert.equal(value, exe, 'Unexpected main process image')
   })
-  await until(() => child.exitCode !== null, 'installed app exit')
-  assert.equal(child.exitCode, 0)
-  console.log({ ...product, exe, singleInstance: true, exit: child.exitCode })
+  await until(() => launcher.exitCode !== null, 'installed app launcher exit')
+  assert.equal(launcher.exitCode, 0)
+  const mainExit = await watched
+  assert.deepEqual(mainExit, [0, null], 'Installed Electron process did not exit cleanly')
+  console.log({ ...product, exe, singleInstance: true, launcherExit: launcher.exitCode, mainExit: mainExit[0] })
 }
 
 async function main() {

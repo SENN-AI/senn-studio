@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { checkHost, checkPush, checkRegistration, manifest, scenario, verifyLegacy } from '../scripts/verify-installer.mjs'
+import { checkHost, checkLaunch, checkPush, checkRegistration, manifest, scenario, verifyLegacy } from '../scripts/verify-installer.mjs'
 
 const ref = 'refs/heads/SENN-AI/rc6-studio'
 const repo = 'SENN-AI/senn-studio'
@@ -47,6 +47,23 @@ it('同版本覆盖与真正升级分开，拒绝降级和无效版本', () => {
   expect(scenario('1.0.0-rc.10')).toBe('upgrade')
   expect(scenario('1.0.0')).toBe('upgrade')
   for (const version of ['1.0.0-rc.4', '1.0.0-rc.6/other']) expect(() => scenario(version)).toThrow()
+})
+
+it('安装版主进程必须是直接启动的程序或 Playwright 系统命令行的直接子进程', () => {
+  const exe = 'D:\\a\\_temp\\senn-nsis-run\\fresh\\CSPL-Director.exe'
+  const version = '1.0.0-rc.5'
+  const shell = { pid: 5228, spawnfile: 'C:\\Windows\\System32\\cmd.exe', exitCode: null, signalCode: null }
+  const main = { pid: 9292, ppid: shell.pid, exe, arch: 'x64', packaged: true, version }
+  checkLaunch(shell, main, exe, version)
+  const direct = { ...shell, pid: main.pid, spawnfile: exe }
+  checkLaunch(direct, main, exe, version)
+  expect(() => checkLaunch({ ...direct, pid: shell.pid }, main, exe, version)).toThrow()
+  for (const change of [{ spawnfile: 'D:\\other\\cmd.exe' }, { exitCode: 0 }, { signalCode: 'SIGTERM' }])
+    expect(() => checkLaunch({ ...shell, ...change }, main, exe, version)).toThrow()
+  for (const change of [
+    { pid: 0 }, { pid: shell.pid }, { ppid: 1234 }, { exe: 'D:\\other\\CSPL-Director.exe' },
+    { arch: 'arm64' }, { packaged: false }, { version: '0.3.0' },
+  ]) expect(() => checkLaunch(shell, { ...main, ...change }, exe, version)).toThrow()
 })
 
 it('同名伪造 RC5、安装文件变更、硬链接或目录联接均不能作为本轮凭据', () => {

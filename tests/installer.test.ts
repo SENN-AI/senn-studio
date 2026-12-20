@@ -105,8 +105,17 @@ it('安装与卸载标识、目录及两个快捷方式必须同时匹配，旧�
       { dir: 'D:\\real' }, { view: 'Registry32' }, { name: 'wrong' }, { version: '0.3.0' },
       { remove: '"D:\\real\\uninstall.exe"' }, { quiet: remove + ' /S --delete-app-data' },
     ]) expect(() => checkRegistration({ ...state, records: [{ ...record, ...change }] }, dir, product)).toThrow()
-    for (const invalid of [links.slice(1), [...links, links[0]], [{ ...links[0], target: 'other' }, links[1]]])
+    for (const invalid of [
+      links.slice(1), [...links, links[0]], [{ ...links[0], target: 'other' }, links[1]],
+      links.map(link => ({ ...link, target: '' })),
+    ])
       expect(() => checkRegistration({ ...state, links: invalid }, dir, product)).toThrow()
+    for (const kind of ['DesktopDirectory', 'Programs']) {
+      for (const change of [{ target: '' }, { target: 'D:\\other\\CSPL-Director.exe' }, { arguments: '--unexpected' }]) {
+        const invalid = links.map(link => link.kind === kind ? { ...link, ...change } : link)
+        expect(() => checkRegistration({ ...state, links: invalid }, dir, product)).toThrow()
+      }
+    }
   }
 })
 

@@ -78,9 +78,22 @@ $links = @(
       $item = Get-Item -LiteralPath $path -Force
       if ($item.PSIsContainer -or $item.LinkType) { throw "Invalid shortcut $path" }
       $shortcut = $folders.NameSpace($dir).ParseName("$name.lnk")
+      if (!$shortcut.IsLink -or $shortcut.Path -cne $path) { throw "Unexpected shortcut item $kind $name" }
       if ($shortcut.ExtendedProperty('System.AppUserModel.ID') -ne 'org.cspl.director') { throw "Unexpected App ID $path" }
-      $link = $shell.CreateShortcut($path)
-      @{ kind = $kind; name = $name; target = $link.TargetPath; arguments = $link.Arguments }
+      # Read the Shell item that supplied the App ID. Compare WScript on the same file without logging paths or arguments.
+      $link = $shortcut.GetLink
+      $target = $link.Path
+      $arguments = $link.Arguments
+      $wsh = $shell.CreateShortcut($path)
+      $wshTarget = $wsh.TargetPath
+      $sameTarget = $target -ceq $wshTarget
+      $noArgs = $arguments -ceq ''
+      $wshNoArgs = $wsh.Arguments -ceq ''
+      [Console]::Error.WriteLine("Shortcut $kind $name GetLinkEmpty=$($target -ceq '') WScriptEmpty=$($wshTarget -ceq '') " +
+        "SameTarget=$sameTarget GetLinkNoArgs=$noArgs WScriptNoArgs=$wshNoArgs")
+      if (!$noArgs -or !$wshNoArgs) { throw "Unexpected shortcut arguments $kind $name" }
+      if ($wshTarget -cne '' -and !$sameTarget) { throw "Conflicting shortcut targets $kind $name" }
+      @{ kind = $kind; name = $name; target = $target; arguments = $arguments }
     }
   }
 )

@@ -1190,7 +1190,7 @@ export function GraphicRenderer({ data, visible, capture = false, preview = fals
         : data.template === 'holding'
           ? <HoldingGraphic data={data} enableVideo={!capture} videoMuted={preview || !data.holding.videoAudioEnabled} />
           : <TodayGraphic data={data} />;
-  if(brand)return <seasonContext.Provider value={data.season}><div className={brand.custom?'air-stage custom-brand':'air-stage'} style={{'--orange':brand.accent,'--event-art':brand.background?'url('+JSON.stringify(brand.background)+')':'none'} as CSSProperties}>{graphic}{visible&&brand.logo&&!data.card&&<img className="event-logo" src={brand.logo} alt=""/>}</div></seasonContext.Provider>
+  if(brand)return <seasonContext.Provider value={data.season ?? ''}><div className={brand.custom?'air-stage custom-brand':'air-stage'} style={{'--orange':brand.accent,'--event-art':brand.background?'url('+JSON.stringify(brand.background)+')':'none'} as CSSProperties}>{graphic}{visible&&brand.logo&&!data.card&&<img className="event-logo" src={brand.logo} alt=""/>}</div></seasonContext.Provider>
   return <>{import.meta.env.MODE === 'legacy' && data.template === 'bp' && !capture && !preview && <BpAudioPlayer bp={data.bp} playback={data.bpPlayback ?? createDefaultBpPlayback()} active={visible} />}{graphic}</>;
 }
 

@@ -1,3 +1,21 @@
+; Only an explicit, successful inspection may allow installation or removal.
+!macro requireIdle
+  Pop $0
+  Pop $1
+  ${If} $0 == "0"
+  ${AndIf} $1 == "busy"
+    MessageBox MB_ICONSTOP|MB_OK "导播台或原安装目录仍在使用。请在停播后从托盘退出导播台，检查运行中的程序，再重试。" /SD IDOK
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  ${If} $0 != "0"
+  ${OrIf} $1 != "idle"
+    MessageBox MB_ICONSTOP|MB_OK "无法确认进程状态，已停止操作。请检查 Windows PowerShell 和系统权限。" /SD IDOK
+    SetErrorLevel 43
+    Quit
+  ${EndIf}
+!macroend
+
 !macro checkDirector
   FindWindow $0 "" "CSPL 导播台"
   ${If} $0 == 0
@@ -13,6 +31,18 @@
     MessageBox MB_ICONSTOP|MB_OK "请先从托盘退出 SENN Studio（旧版名为 CSPL 导播台），再继续。" /SD IDOK
     Abort
   ${EndIf}
+  nsExec::ExecToStack /TIMEOUT=10000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$ErrorActionPreference='Stop'; if ([Diagnostics.Process]::GetProcessesByName('CSPL-Director').Length) { [Console]::Write('busy') } else { [Console]::Write('idle') }"`
+  !insertmacro requireIdle
+!macroend
+
+; Overrides electron-builder's terminating check, including un.onInit /S.
+!macro customCheckAppRunning
+  !insertmacro checkDirector
+  !ifndef BUILD_UNINSTALLER
+    ; Recheck after the wizard, before uninstallOldVersion can run RC5.
+    !insertmacro checkRegistered HKCU
+    !insertmacro checkRegistered HKLM
+  !endif
 !macroend
 
 !macro checkRegistered hive
@@ -176,6 +206,13 @@
       ${EndIf}
     ${EndIf}
     ${If} $8 != ""
+      ; RC5 matches even sibling paths sharing the prefix. Pass the path as data, never as script.
+      System::Call 'kernel32::SetEnvironmentVariableW(w "SENN_PREVIOUS_DIR", w r8)i.r0'
+      ${If} $0 == 0
+        !insertmacro rejectLocation
+      ${EndIf}
+      nsExec::ExecToStack /TIMEOUT=10000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$ErrorActionPreference='Stop'; $$dir=$$env:SENN_PREVIOUS_DIR; $$list=@(Get-CimInstance -ClassName Win32_Process); if (!$$dir -or !$$list.Count) { exit 1 }; foreach ($$p in $$list) { if ($$p.ExecutablePath -and $$p.ExecutablePath.StartsWith($$dir,'CurrentCultureIgnoreCase')) { [Console]::Write('busy'); exit 0 } }; [Console]::Write('idle')"`
+      !insertmacro requireIdle
       Push $INSTDIR
       StrCpy $INSTDIR $8
       Call CheckInstallFolder

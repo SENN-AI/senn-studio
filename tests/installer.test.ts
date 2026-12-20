@@ -6,7 +6,9 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { checkHost, checkLaunch, checkPush, checkRegistration, manifest, scenario, verifyLegacy } from '../scripts/verify-installer.mjs'
+import {
+  checkHost, checkLaunch, checkPush, checkRegistration, manifest, requestedPackage, scenario, sha256, verifyLegacy,
+} from '../scripts/verify-installer.mjs'
 
 const ref = 'refs/heads/SENN-AI/rc6-studio'
 const repo = 'SENN-AI/senn-studio'
@@ -119,17 +121,56 @@ it('安装与卸载标识、目录及两个快捷方式必须同时匹配，旧�
   }
 })
 
+it('仅接受当前提交的显式留存标记及验证过的 RC6 单文件', () => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'senn-rc6-')))
+  try {
+    const version = '1.0.0-rc.6'
+    const head = { id: sha, message: 'test\n\n[rc6-windows-package]' }
+    const event = { after: sha, head_commit: head }
+    for (const invalid of [
+      undefined, { ...head, id: 'b'.repeat(40) }, { ...head, message: 'ordinary push' },
+      { ...head, message: 'rc6-windows-package' }, { ...head, message: '[RC6-WINDOWS-PACKAGE]' },
+    ]) expect(requestedPackage({ after: sha, head_commit: invalid }, version, root, sha)).toBeUndefined()
+    const file = join(root, 'CSPL-Director-1.0.0-rc.6-x64.exe')
+    writeFileSync(join(root, 'other.exe'), 'other')
+    expect(() => requestedPackage(event, version, root, sha)).toThrow()
+    writeFileSync(file, 'verified')
+    const hash = sha256(file)
+    expect(requestedPackage(event, version, root, hash)).toEqual({ file, size: 8, sha256: hash })
+    expect(() => requestedPackage(event, '1.0.0-rc.7', root, hash)).toThrow()
+    expect(() => requestedPackage(event, version, root, sha)).toThrow()
+    linkSync(file, join(root, 'alias'))
+    expect(() => requestedPackage(event, version, root, hash)).toThrow()
+  } finally {
+    rmSync(root, { recursive: true })
+  }
+})
+
 it('沿用只读 CI、25 分钟预算和打包版 E2E，安装操作只在托管 Windows 分支 push 追加', () => {
   const { load } = createRequire(import.meta.url)('js-yaml')
   const workflow = load(readFileSync('.github/workflows/ci.yml', 'utf8'))
   expect(workflow.permissions).toEqual({ contents: 'read' })
   const job = workflow.jobs.check
   expect(job['timeout-minutes']).toBe(25)
-  const [e2e, installer] = job.steps.slice(-2)
+  const [e2e, installer, upload] = job.steps.slice(-3)
   expect(e2e).toMatchObject({ run: 'npm run test:e2e', env: { CSPL_TEST_EXECUTABLE: 'releases/windows/win-unpacked/CSPL-Director.exe' } })
-  expect(installer.run).toBe('node --import tsx scripts/verify-installer.mjs')
-  expect(installer.if.split(/\s*&&\s*/)).toEqual([
+  expect(installer).toMatchObject({
+    id: 'nsis', run: 'node --import tsx scripts/verify-installer.mjs', 'timeout-minutes': 6,
+    env: { SENN_INSTALLER_SHA256: '${{ steps.windows.outputs.installer }}', SENN_ASAR_SHA256: '${{ steps.windows.outputs.asar }}' },
+  })
+  const hostedPush = [
     "github.event_name == 'push'", "github.repository == '" + repo + "'", "github.ref == '" + ref + "'",
     '!github.event.repository.fork', "runner.environment == 'github-hosted'", "runner.os == 'Windows'", "runner.arch == 'X64'",
+  ]
+  expect(installer.if.split(/\s*&&\s*/)).toEqual(hostedPush)
+  expect(job.steps.filter((step: { uses?: string }) => step.uses?.startsWith('actions/upload-artifact@'))).toEqual([upload])
+  expect(upload.if.split(/\s*&&\s*/)).toEqual([
+    'success()', "steps.nsis.outcome == 'success'", "steps.nsis.outputs.verified_rc6 == 'true'", ...hostedPush,
+    "contains(github.event.head_commit.message, '[rc6-windows-package]')",
   ])
+  expect(upload.uses).toBe('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9')
+  expect(upload.with).toEqual({
+    path: 'releases/windows/CSPL-Director-1.0.0-rc.6-x64.exe',
+    archive: false, 'retention-days': 7, 'if-no-files-found': 'error',
+  })
 })

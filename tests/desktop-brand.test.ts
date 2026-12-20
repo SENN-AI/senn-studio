@@ -30,14 +30,32 @@ it('Windows 安装、卸载和旧快捷方式继续使用原程序及 App ID，�
   expect(project.config.files).toEqual(expect.arrayContaining([expect.objectContaining({
     filter: expect.arrayContaining(['build/icon.ico']),
   })]))
-  const installer = text(nsis.include!)
+  const installer = text(nsis.include!).replaceAll('\r\n', '\n')
   const guard = installer.match(/!macro checkDirector([\s\S]*?)!macroend/)![1]
   for (const name of ['CSPL 导播台', 'SENN Studio', 'CSPL · 迷你台', 'SENN Studio · 迷你台'])
     expect(guard).toContain('FindWindow $0 "" "' + name + '"')
   expect(guard).toMatch(/\$0 != 0[\s\S]*?Abort/)
-  expect(installer.match(/!insertmacro checkDirector\b/g)).toHaveLength(2)
+  for (const hook of ['customInit', 'checkRemoval'])
+    expect(installer).toContain('!macro ' + hook + '\n  !insertmacro checkDirector')
   expect(installer).toContain('!insertmacro guardUninstallPath')
   expect(installer).toContain('$LOCALAPPDATA\\CSPL-Director')
+})
+
+it('安装及静默卸载在默认终止路径和旧卸载器之前拒绝仍在运行的导播台', () => {
+  const template = (file: string) => text('node_modules/app-builder-lib/templates/nsis/' + file)
+  const check = template('include/allowOnlyOneInstallerInstance.nsh')
+  expect(check).toMatch(/!ifmacrodef customCheckAppRunning\s+!insertmacro customCheckAppRunning\s+!else[\s\S]*?!insertmacro _CHECK_APP_RUNNING/)
+  expect(template('installSection.nsh')).toMatch(/!insertmacro CHECK_APP_RUNNING[\s\S]+!insertmacro uninstallOldVersion SHELL_CONTEXT/)
+  expect(template('uninstaller.nsh')).toMatch(/Function un.checkAppRunning\s+!insertmacro CHECK_APP_RUNNING[\s\S]+call un.checkAppRunning[\s\S]+!insertmacro customUnInit/)
+  const installer = text('desktop/installer.nsh')
+  expect(installer).toMatch(/!macro customCheckAppRunning\s+!insertmacro checkDirector/)
+  const director = installer.match(/!macro checkDirector([\s\S]*?)!macroend/)![1]
+  expect(director).toMatch(/GetProcessesByName\('CSPL-Director'\)[^\n]+\s+!insertmacro requireIdle/)
+  const idle = installer.match(/!macro requireIdle([\s\S]*?)!macroend/)![1]
+  expect(idle).toMatch(/\$0 != "0"\s+\$\{OrIf\} \$1 != "idle"[\s\S]+SetErrorLevel 43\s+Quit/)
+  expect(installer).toMatch(/ExecutablePath\.StartsWith\(\$\$dir,'CurrentCultureIgnoreCase'\)[^\n]+\s+!insertmacro requireIdle/)
+  expect(installer).toMatch(/!macro customCheckAppRunning[\s\S]+?!ifndef BUILD_UNINSTALLER[^!]+!insertmacro checkRegistered HKCU\s+!insertmacro checkRegistered HKLM/)
+  expect(installer).not.toMatch(/Stop-Process|taskkill|KillProcess|CloseProcess|TerminateProcess|WM_CLOSE|_CHECK_APP_RUNNING/i)
 })
 
 it('两套控制台标识沿用 FRAME 母版的常规轮廓和橙色灯位', () => {

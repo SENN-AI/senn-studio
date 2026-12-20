@@ -1,6 +1,8 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { program } from '../server/director/air.mjs'
+import { readState } from '../server/state-format.mjs'
 import { GraphicRenderer, PreviewFrame } from '../src/main'
 import { matchProfile, migrate, scene } from '../src/director/model'
 import { createReadyState } from './fixtures'
@@ -16,6 +18,25 @@ function holding(custom: boolean, background = '') {
 }
 
 describe('holding artwork', () => {
+  it.each(['show', 'PGM', 'capture'])('renders a schema 1 custom holding without a season on %s', mode => {
+    const state = createReadyState()
+    const studio = migrate(state)
+    const live = { ...holding(true), revision: 3, visible: false, season: undefined }
+    live.holding.announcements = ['感谢观看 CSPL S15']
+    const saved = readState(JSON.stringify({ ...state, schema: 1, studio, studioRevision: 1, history: {}, live }))
+    expect(saved.live).not.toHaveProperty('season')
+    const shown = { ...saved.live, visible: true }
+    const data = mode === 'show' ? JSON.parse(JSON.stringify(program(shown))) : shown
+    const html = renderToStaticMarkup(mode === 'PGM'
+      ? createElement(PreviewFrame, { data })
+      : createElement(GraphicRenderer, { data, visible: true, capture: mode === 'capture' }))
+    expect(html).toContain('custom-brand')
+    expect(html).toContain('FINAL 4')
+    expect(html).toContain('holding-ticker-empty')
+    expect(html).not.toMatch(/CSPL|S15|\/holding\/|undefined/)
+    expect(data).not.toHaveProperty('season')
+  })
+
   it.each(['live', 'preview', 'capture'] as const)('isolates custom branding on %s, including inherited defaults', (mode) => {
     for (const background of ['', '/assets/solid.png', '/assets/missing.jpg']) {
       const data = holding(true, background)

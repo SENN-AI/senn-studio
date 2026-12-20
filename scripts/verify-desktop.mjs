@@ -1,5 +1,6 @@
 import { createBpImportExample } from '../src/shared/bp-import.ts'
 import { eventMaps } from '../src/season/model.ts'
+import { seedHolding, verifyHoldingArt } from './verify-holding-art.mjs'
 import { isolation } from './verify-isolation.mjs'
 import { windows, shortcuts, tray } from './verify-windows.mjs'
 import { interlocks, damagedSecret, cueDuringSave } from './verify-interlocks.mjs'
@@ -891,6 +892,9 @@ async function main() {
       await seed(fresh)
       await damagedSecret(fresh)
       await run(integration)
+      root = await fixture()
+      await seedHolding(root)
+      await run(a => verifyHoldingArt(a, root))
       if (!process.argv.includes('--integration')) await readFile(path.join(previous, 'data/state.json'))
     } else {
       await seed(root)

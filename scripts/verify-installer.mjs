@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import {
-  constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync,
+  appendFileSync, constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync,
 } from 'node:fs'
 import { join, resolve, win32 } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -72,6 +72,18 @@ export function sha256(path) {
 
 export function verifyLegacy(path) {
   assert.equal(sha256(path), legacyHash, 'Untrusted RC5 installer')
+}
+
+export function requestedPackage(event, version, output, hash) {
+  // Actions contains() ignores case. Require the literal marker on this push's head commit.
+  const head = event.head_commit
+  if (head?.id !== event.after || !head?.message?.includes('[rc6-windows-package]')) return
+  assert.equal(version, '1.0.0-rc.6')
+  const file = join(output, 'CSPL-Director-1.0.0-rc.6-x64.exe')
+  assert.equal(sha256(file), hash, 'Verified installer changed before upload')
+  const { size } = stat(file)
+  assert(size > 0)
+  return { file, size, sha256: hash }
 }
 
 export function manifest(dir) {
@@ -143,12 +155,66 @@ export function checkLaunch(launcher, { pid, ppid, ...identity }, exe, version) 
   assert.equal(ppid, launcher.pid, 'Electron must be a direct child of the Playwright shell')
 }
 
-async function smoke(dir, root, product, marker) {
+async function checkLive(a, until, root, info, probes) {
+  const { app, w, action, call, monitor, ack, log } = a
+  const page = await a.openOutput()
+  await action('opening')
+  await call('clock', { action: 'start', seconds: 300 })
+  const before = await ack('running guard')
+  assert(before.live.visible && before.live.card === 'opening')
+  assert.equal(before.clock.status, 'running')
+  const heading = await page.waitForSelector('.event-copy h1')
+  const state = join(root, 'data/state.json')
+  const digest = sha256(state)
+  for (const mode of ['main', 'editor', 'tray']) {
+    if (mode === 'editor') {
+      await w.evaluate(() => window.director.command('editor'))
+      const editor = await until(() => app.windows().find(p => p.url().includes('editor=1')), 'editor window')
+      await editor.waitForFunction(() => /^(CSPL 独立编辑窗口|SENN Studio · 独立窗口) · /.test(document.title))
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+        .find(win => win.webContents.getURL().endsWith('/studio')).close())
+      await until(() => app.windows().length === 1 && app.windows()[0] === editor, 'editor only')
+      a.useWindow(editor)
+    }
+    if (mode === 'tray') {
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+      await until(() => app.windows().length === 0, 'tray only')
+    }
+    const windows = mode === 'tray' ? 0 : 1
+    const count = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+    assert.equal(await count(), windows)
+    for (const probe of probes) {
+      probe(mode)
+      assert.equal(await app.evaluate(() => process.pid), info.pid)
+      assert.equal(await count(), windows)
+      assert.equal(await heading.evaluate(el => el.isConnected && el.textContent), before.live.brand.opening)
+      assert.equal(sha256(state), digest)
+    }
+    if (mode === 'tray') {
+      await app.evaluate(({ app }) => app.emit('second-instance'))
+      const main = await until(() => app.windows().find(p => p.url().endsWith('/studio')), 'restore from tray')
+      await main.locator('.live-grid, .first-show').waitFor()
+      a.useWindow(main)
+    }
+    const finished = Date.now()
+    await until(async () => (await monitor()).receipt?.at > finished, 'new receipt after refusal')
+    const after = await ack('refused ' + mode)
+    assert.deepEqual(after.live, before.live)
+    assert.equal(after.signal, before.signal)
+    assert.equal(after.clock.endsAt, before.clock.endsAt)
+    assert.equal(after.clock.status, 'running')
+    await log('refused', { mode, windows, pid: info.pid, version: info.version, probes: probes.length, digest })
+  }
+  await action('emergency')
+}
+
+async function smoke(dir, root, product, marker, probes) {
   const { launch, freePort, until } = await import('./desktop-harness.mjs')
   const port = await freePort()
   assert.notEqual(port, 3190)
   const exe = join(dir, executable)
-  const { app, w, run, monitor, call } = await launch(root, port, exe)
+  const a = await launch(root, port, exe)
+  const { app, w, run, monitor, call } = a
   const launcher = app.process()
   let watched
   await run(async () => {
@@ -181,6 +247,7 @@ async function smoke(dir, root, product, marker) {
     await until(() => activation.evaluate(state => state.received), 'second-instance')
     assert.equal(app.windows().length, 1)
     assert.equal((await monitor()).live.visible, false)
+    if (probes.length) await checkLive(a, until, root, info, probes)
     // Acquire the main process handle before run() requests a graceful quit.
     const watcher = spawn('pwsh', [...inspector, '-WatchPid', String(info.pid)], { stdio: ['ignore', 'pipe', 'inherit'] })
     watched = once(watcher, 'close')
@@ -253,7 +320,7 @@ async function main() {
     const root = dir + '-library'
     const marker = fresh ? '' : 'RC5-' + randomUUID().slice(0, 8)
     mark(root)
-    let product, files
+    let product, files, uninstall
     const check = () => {
       for (const [file, digest] of markers) assert.equal(sha256(file), digest, file)
       if (lastHash) assert.deepEqual(manifest(cache), { 'installer.exe': lastHash })
@@ -274,16 +341,22 @@ async function main() {
       if (original) assert.notEqual(files.resources['app.asar'], payload.resources['app.asar'])
       else assert.deepEqual(files, { ...payload, [uninstaller]: files[uninstaller] })
       check()
-      await smoke(dir, root, product, marker)
+      // Only the new installer may be exercised against a running RC5.
+      // Never copy or invoke RC5's terminating uninstaller for a live probe.
+      const probes = []
+      if (original || fresh) probes.push(mode => nsis(installer, hash, dir, false, mode))
+      if (!original) {
+        const copy = join(work, 'uninstall-' + randomUUID() + '.exe')
+        copyFileSync(join(dir, uninstaller), copy, constants.COPYFILE_EXCL)
+        uninstall = (title = '') => nsis(copy, files[uninstaller], dir, true, title)
+        if (fresh) probes.push(uninstall)
+      }
+      await smoke(dir, root, product, marker, probes)
       const state = join(root, 'data/state.json')
       if (marker) assert.equal(JSON.parse(readFileSync(state, 'utf8')).studio.book.events[0].name, marker)
       markers.set(state, sha256(state))
       check()
     }
-    // electron-builder considers any process path starting with the install directory part of the app.
-    const copy = join(work, 'uninstall-' + randomUUID() + '.exe')
-    copyFileSync(join(dir, uninstaller), copy, constants.COPYFILE_EXCL)
-    const uninstall = (title = '') => nsis(copy, files[uninstaller], dir, true, title)
     if (fresh) {
       for (const title of [legacy.name, current.name, 'CSPL · 迷你台', 'SENN Studio · 迷你台']) {
         await inspect(dir, product, title, () => {
@@ -303,6 +376,17 @@ async function main() {
     files = undefined
     check()
     console.log({ verified: fresh ? 'fresh' : mode, uninstalled: true, preserved: markers.size })
+  }
+  const artifact = requestedPackage(event, version, output, hash)
+  if (artifact) {
+    assert.equal(artifact.file, installer)
+    const signature = execFileSync('pwsh', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      '(Get-AuthenticodeSignature -LiteralPath $env:SENN_CHECKED_EXE -ErrorAction Stop).Status.ToString()',
+    ], { encoding: 'utf8', timeout: 15000, env: { ...env, SENN_CHECKED_EXE: artifact.file } }).trim()
+    assert.match(signature, /^[A-Za-z]+$/)
+    console.log({ bytes: artifact.size, sha256: artifact.sha256, Authenticode: signature })
+    appendFileSync(env.GITHUB_OUTPUT, 'verified_rc6=true\n')
   }
 }
 

@@ -34,18 +34,22 @@ export function holdingPixels(bytes, mode) {
   const emblem = rgb(90, 151, 165, 150)[0]
   const patches = [rgb(500, 140), rgb(1850, 151), rgb(830, 372), rgb(1436, 416)]
   const [word, season, left, right] = patches.map(([r]) => r)
+  const samples = { mode, emblem, patches }
+  const diagnostic = message => message + ' ' + JSON.stringify(samples)
   if (mode === 'custom') {
-    assert(emblem < 25 && word < 30 && season < 30, 'Unexpected CSPL artwork')
-    assert(patches.every(([r, , b]) => b - r > 18), 'Missing custom background')
+    assert(emblem < 25 && word < 30 && season < 30, diagnostic('Unexpected CSPL artwork'))
+    assert(patches.every(([r, , b]) => b - r > 18), diagnostic('Missing custom background'))
   } else if (mode === 'video') {
-    assert(emblem > 55 && patches.every(([r, g, b]) => r > 160 && g < 80 && b < 80), 'Video coverage')
+    assert(emblem > 55 && patches.every(([r, g, b]) => r > 160 && g < 80 && b < 80), diagnostic('Video coverage'))
   } else {
-    assert(emblem > 55 && word > 130 && season > 130, 'Missing emblem, wordmark or season')
-    assert(left < 55 && right < 55, 'Missing silhouettes over the lettering')
-    assert(rgb(925, 665)[0] > 55 && rgb(1530, 725)[0] > 55, 'Missing figure highlights')
-    assert(rgb(1090, 810)[0] > 32, 'Missing storm background')
+    samples.highlights = [rgb(925, 665)[0], rgb(1530, 725)[0]]
+    samples.storm = rgb(1090, 810)[0]
+    assert(emblem > 55 && word > 130 && season > 130, diagnostic('Missing emblem, wordmark or season'))
+    assert(left < 55 && right < 55, diagnostic('Missing silhouettes over the lettering'))
+    assert(samples.highlights.every(r => r > 55), diagnostic('Missing figure highlights'))
+    assert(samples.storm > 32, diagnostic('Missing storm background'))
   }
-  return { mode, emblem, patches }
+  return samples
 }
 
 async function redClip(page) {
@@ -84,6 +88,25 @@ export async function verifyHoldingArt(a, root) {
     const name = await w.evaluate(() => window.director.command('export', 'live'))
     await log('holding-export', { name, ...holdingPixels(await readFile(join(root, 'exports', name)), mode) })
   }
+  async function captureWithSlowAsset(mode, path) {
+    // Delay only the export window's real CSS image request, never the screenshot.
+    const probe = await a.app.evaluateHandle(({ session }, path) => {
+      const state = { requests: 0 }
+      session.defaultSession.webRequest.onBeforeRequest((request, next) => {
+        if (!request.webContents?.isOffscreen() || new URL(request.url).pathname !== path) return next({})
+        state.requests++
+        setTimeout(() => next({}), 350)
+      })
+      return state
+    }, path)
+    try {
+      await capture(mode)
+      assert(await probe.evaluate(state => state.requests > 0), 'Slow asset was not requested')
+    } finally {
+      await a.app.evaluate(({ session }) => session.defaultSession.webRequest.onBeforeRequest(null))
+      await probe.dispose()
+    }
+  }
   await action('show')
   const { live } = await ack('schema 1 holding')
   assert(live.visible && live.revision === 3 && !('season' in live))
@@ -100,6 +123,7 @@ export async function verifyHoldingArt(a, root) {
   })
   await output('holding-custom', 'custom')
   await capture('custom')
+  await captureWithSlowAsset('custom', '/assets/teal.png')
 
   await action('break')
   await ack('default holding')
@@ -110,6 +134,7 @@ export async function verifyHoldingArt(a, root) {
   })
   await output('holding-default', 'default')
   await capture('default')
+  await captureWithSlowAsset('default', '/holding/cspl-holding-masks.svg')
 
   const bytes = Buffer.from(await redClip(page))
   await writeFile(join(root, 'data/assets/videos/red.webm'), bytes)

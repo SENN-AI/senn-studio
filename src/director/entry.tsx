@@ -48,6 +48,23 @@ const root = createRoot(document.getElementById('root')!)
 
 if (!query.has('capture')) document.documentElement.dataset.appearance = initialAppearance
 
+// CSS backgrounds and the shared SVG mask are absent from document.images.
+async function decodeCaptureArt(customBackground?: string) {
+  const masks = document.querySelector('.holding-artwork')
+  const source = masks ? '/holding/cspl-holding-masks.svg' : customBackground
+  if (!source) return
+  const image = new Image()
+  if (masks) image.crossOrigin = 'anonymous' // Match the CSS mask request so both share one load.
+  image.src = source
+  try {
+    await image.decode()
+  } catch (error) {
+    if (masks || !(error instanceof DOMException && error.name === 'EncodingError')) throw error
+    // Missing or corrupt user artwork has the same neutral fallback as live output.
+    console.warn('自定义赛事背景无法解码，导出将保留纯色底图')
+  }
+}
+
 async function capture(mode: string) {
   document.body.className = 'capture'
   const s = await api<Snapshot>('studio')
@@ -68,8 +85,11 @@ async function capture(mode: string) {
       <GraphicRenderer data={{ ...data, bpPlayback, holdingCountdown: s.clock }} visible capture />,
     ),
   )
-  await document.fonts.ready
-  await Promise.all([...document.images].map((img) => img.decode()))
+  await Promise.all([
+    document.fonts.ready,
+    ...Array.from(document.images, (img) => img.decode()),
+    decodeCaptureArt(data.brand?.custom ? data.brand.background : undefined),
+  ])
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 }
 type WindowSession = { page: string; preview: string; tabs: [string, TabSession][]; undo: UndoEntry[] }

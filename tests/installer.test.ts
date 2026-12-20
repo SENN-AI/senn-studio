@@ -50,7 +50,7 @@ it('同版本覆盖与真正升级分开，拒绝降级和无效版本', () => {
 })
 
 it('同名伪造 RC5、安装文件变更、硬链接或目录联接均不能作为本轮凭据', () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'senn-installer-')))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'senn-installer-')))
   try {
     const dir = join(root, 'install')
     mkdirSync(dir)

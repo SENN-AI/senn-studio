@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
@@ -146,12 +147,17 @@ describe('BP card animation styles', () => {
     expect(mainSource).toContain('<nav className="console-view-tabs" aria-label="主要工作区">');
   });
 
-  it('builds the editable holding screen from the supplied fixed background', () => {
+  it('keeps the supplied holding master intact and out of unconditional backgrounds', () => {
     expect(mainSource).toContain('function HoldingGraphic');
     expect(mainSource).toContain('function HoldingEditor');
     expect(mainSource).toContain('中场挂机');
     expect(css).toMatch(/\.holding-screen\s*\{/);
-    expect(css).toContain('/holding/cspl-holding-bg.jpg');
+    const master = readFileSync(new URL('../public/holding/cspl-holding-bg.jpg', import.meta.url));
+    const output = readFileSync(new URL('../src/director/output.css', import.meta.url), 'utf8');
+    expect(createHash('sha256').update(master).digest('hex')).toBe('ed05ff9ea9c78ceaaa5b325325130f9488579301f19040fce69a78bdae9c1d96');
+    expect(mainSource).toContain("const holdingSource = '/holding/cspl-holding-bg.jpg'");
+    expect(css + output).not.toMatch(/cspl-holding-bg\.jpg|holding-ambient-grain/);
+    expect(output).toMatch(/\.custom-brand \.holding-hero-art\{[^}]*var\(--event-art\)[^}]*#101010/);
     expect(css).toMatch(/@keyframes\s+holding-ticker/);
     expect(css).toMatch(/prefers-reduced-motion:[^{]+\{[\s\S]*\.holding-ticker-track/);
   });
@@ -232,7 +238,8 @@ describe('BP card animation styles', () => {
 
   it('isolates holding artwork so baked edge colors cannot leak around live modules', () => {
     expect(mainSource).not.toContain('className="holding-legacy-mask"');
-    expect(mainSource).toContain('className={`holding-hero-art ${');
+    expect(mainSource).toContain('className="holding-hero-art" aria-hidden="true"');
+    expect(css).toMatch(/\.holding-hero-art:has\(video\)\s*\{\s*z-index:\s*3;/);
 
     const screenRule = css.match(/\.holding-screen\s*\{([^}]*)\}/)?.[1] ?? '';
     const holdingFrameRule = css.match(/\.holding-screen::before\s*\{([^}]*)\}/)?.[1] ?? '';
@@ -246,7 +253,17 @@ describe('BP card animation styles', () => {
     expect(heroRule).toMatch(/top:\s*15px/);
     expect(heroRule).toMatch(/right:\s*14px/);
     expect(heroRule).toMatch(/height:\s*865px/);
-    expect(heroRule).toContain('/holding/cspl-holding-bg.jpg');
+    expect(heroRule).not.toMatch(/background|url\(/);
+    expect(heroRule).toContain('overflow: hidden');
+    const masks = readFileSync(new URL('../public/holding/cspl-holding-masks.svg', import.meta.url), 'utf8');
+    expect(masks).toContain('viewBox="0 0 1920 1080"');
+    expect(masks).not.toMatch(/<image|<script|data:image/);
+    for (const layer of ['storm', 'wordmark', 'season', 'print', 'figures']) {
+      expect(css).toContain(`url('/holding/cspl-holding-masks.svg#${layer}')`);
+      expect(masks).toContain(`<g id="${layer}">`);
+    }
+    expect(masks).toMatch(/id="clear"[\s\S]*?href="#pair"[\s\S]*?id="print"[^]*?mask="url\(#clear\)"/);
+    expect(masks).toContain('<g id="figures"><use xlink:href="#pair"');
   });
 
   it('rebuilds the holding brand block on black and keeps the hero below the top frame', () => {
@@ -258,7 +275,12 @@ describe('BP card animation styles', () => {
     expect(mainSource).toContain('className="holding-brand-art"');
     expect(screenRule).toMatch(/background:\s*#090909/);
     expect(brandRule).toMatch(/background:\s*#090909/);
-    expect(brandArtRule).toContain('/holding/cspl-holding-bg.jpg');
+    expect(brandArtRule).toContain('mix-blend-mode: screen');
+    expect(brandArtRule).toContain('grayscale(1) contrast(2.4) brightness(1.08)');
+    for (const layer of ['title', 'number', 'emblem']) {
+      expect(mainSource).toContain(`className="holding-${layer}" src={holdingSource}`);
+      expect(css).toContain(`.holding-${layer} { clip-path: inset(`);
+    }
   });
 
   it('removes the BP bottom team key and keeps the final remaining map in full color', () => {
@@ -340,16 +362,16 @@ describe('BP card animation styles', () => {
     expect(css).not.toMatch(/\.holding-countdown-panel i/);
   });
 
-  it('supports an editable holding stage label over the baked artwork', () => {
-    const stageMask = css.match(/\.holding-brand-mask::after\s*\{([^}]*)\}/)?.[1] ?? '';
+  it('excludes the baked stage from all three crops around the live label', () => {
     const stageLabel = css.match(/\.holding-stage-label\s*\{([^}]*)\}/)?.[1] ?? '';
 
     expect(mainSource).toContain('赛事阶段文案');
     expect(mainSource).toContain('holding.stageLabel');
     expect(mainSource).toContain('className="holding-stage-label"');
-    expect(css).toMatch(/\.holding-brand-mask::after\s*\{/);
-    expect(css).toMatch(/\.holding-stage-label\s*\{/);
-    expect(stageMask).toMatch(/top:\s*98px/);
+    expect(css).not.toContain('.holding-brand-mask::after');
+    expect(css).toMatch(/\.holding-title \{ clip-path: inset\(34px 1730px 980px 65px\)/);
+    expect(css).toMatch(/\.holding-number \{ clip-path: inset\(34px 1639px 980px 190px\)/);
+    expect(css).toMatch(/\.holding-emblem \{ clip-path: inset\(135px 1665px 792px 90px\)/);
     expect(stageLabel).toMatch(/top:\s*107px/);
   });
 

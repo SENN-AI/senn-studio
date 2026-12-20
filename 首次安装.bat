@@ -18,9 +18,9 @@ set "CSPL_EXIT_CODE=%ERRORLEVEL%"
 
 echo.
 if "%CSPL_EXIT_CODE%"=="0" (
-  echo [CSPL] 安装完成。现在可以双击“启动 CSPL OBS.bat”。
+  echo [SENN Studio] 安装完成。现在可以双击“启动 CSPL OBS.bat”。
 ) else (
-  echo [CSPL] 安装失败，请保留上方错误信息。
+  echo [SENN Studio] 安装失败，请保留上方错误信息。
 )
 echo.
 if not "%CSPL_NO_PAUSE%"=="1" pause

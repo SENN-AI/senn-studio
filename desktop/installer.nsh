@@ -1,7 +1,16 @@
 !macro checkDirector
   FindWindow $0 "" "CSPL 导播台"
+  ${If} $0 == 0
+    FindWindow $0 "" "SENN Studio"
+  ${EndIf}
+  ${If} $0 == 0
+    FindWindow $0 "" "CSPL · 迷你台"
+  ${EndIf}
+  ${If} $0 == 0
+    FindWindow $0 "" "SENN Studio · 迷你台"
+  ${EndIf}
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP|MB_OK "请先从托盘退出 CSPL 导播台，再继续。" /SD IDOK
+    MessageBox MB_ICONSTOP|MB_OK "请先从托盘退出 SENN Studio（旧版名为 CSPL 导播台），再继续。" /SD IDOK
     Abort
   ${EndIf}
 !macroend

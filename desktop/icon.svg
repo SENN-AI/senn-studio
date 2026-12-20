@@ -1,1 +1,19 @@
-<svg viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg"><rect width="256" height="256" rx="48" fill="#121212"/><path d="M68 59h32l-30 138H38zm59 0h32l-30 138H97z" fill="#f2f2f0"/><path d="M186 59h32l-30 138h-32z" fill="#ff5a00"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="256" height="256" viewBox="0 0 256 256" fill="#0B0C12">
+  <title>SENN Studio · 02 Frame</title>
+  <defs>
+    <g id="regular">
+      <path fill-rule="evenodd" d="M24 16H232V72H88V104H196A36 36 0 0 1 232 140V240H24V184H168V152H60A36 36 0 0 1 24 116Z
+                                  M40 32H88V44H52V80H40Z M216 224H168V212H204V176H216Z"/>
+      <path fill="#FF570A" d="M192 32H216V56H192Z"/>
+    </g>
+    <g id="micro">
+      <path fill-rule="evenodd" d="M32 16H224V80H96V112H192A32 32 0 0 1 224 144V240H32V176H160V144H64A32 32 0 0 1 32 112Z
+                                  M48 32H96V48H64V80H48Z M208 224H160V208H192V176H208Z"/>
+      <path fill="#FF570A" d="M176 32H208V64H176Z"/>
+    </g>
+  </defs>
+  <!-- 导出 16 px 时将下方引用改为 #micro。 -->
+  <!-- 单色托盘版把灯位路径并入主体的 d，使用 evenodd 留空。 -->
+  <use xlink:href="#regular"/>
+</svg>

@@ -73,14 +73,17 @@ export async function until(check, label, ms = 9000) {
   }
   throw Error('超时 ' + label)
 }
-export async function launch(root, port, exe) {
-  const origin = 'http://127.0.0.1:' + port
-  const started = performance.now()
-  const app = await electron.launch({
+export function startDesktop(root, port, exe) {
+  return electron.launch({
     ...(exe ? { executablePath: path.resolve(exe), args: [] } : { args: ['.'] }),
     env: { ...process.env, CSPL_INSTALL_ROOT: root, CSPL_ACCEPTANCE: '1', PORT: String(port) },
     timeout: 20000,
   })
+}
+export async function launch(root, port, exe) {
+  const origin = 'http://127.0.0.1:' + port
+  const started = performance.now()
+  const app = await startDesktop(root, port, exe)
   const errors = []
   let closed = false
   app.once('close', () => { closed = true })

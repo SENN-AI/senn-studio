@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <!-- Registration masks for cspl-holding-bg.jpg in its original pixel coordinates.
+       The visible pixels, including the distressed lettering, come from the photograph. -->
+  <style>
+    svg > g { display: none }
+    svg > g:target { display: inline }
+  </style>
+  <defs>
+    <path id="cspl" fill-rule="evenodd" d="
+      M408 161 Q408 87 482 87 H527 Q600 87 600 161 V299 H517 V172 Q517 159 505 159 Q494 159 494 172 V599 Q494 611 505 611 Q517 611 517 599 V409 H600 V608 Q600 682 527 682 H482 Q408 682 408 608 Z
+      M621 161 Q621 87 695 87 H736 Q810 87 810 161 V286 H727 V172 Q727 159 715 159 Q703 159 703 172 V243 Q703 261 721 275 L777 329 Q810 358 810 405 V608 Q810 682 736 682 H695 Q621 682 621 608 V427 H703 V599 Q703 611 715 611 Q727 611 727 599 V458 Q727 442 710 428 L650 367 Q621 338 621 296 Z
+      M827 89 H941 Q1014 89 1014 163 V369 Q1014 443 941 443 H910 V682 H827 Z M909 162 V369 H922 Q934 369 934 356 V175 Q934 162 922 162 Z
+      M1031 89 H1112 V609 H1193 V682 H1031 Z"/>
+    <path id="s15" d="
+      M1350 161 Q1350 87 1424 87 H1468 Q1542 87 1542 161 V286 H1459 V172 Q1459 159 1447 159 Q1435 159 1435 172 V243 Q1435 261 1453 275 L1509 329 Q1542 358 1542 405 V608 Q1542 682 1468 682 H1424 Q1350 682 1350 608 V427 H1435 V599 Q1435 611 1447 611 Q1459 611 1459 599 V458 Q1459 442 1442 428 L1379 367 Q1350 338 1350 296 Z
+      M1557 121 Q1595 117 1606 89 H1675 V682 H1594 V184 H1557 Z
+      M1704 89 H1879 V162 H1785 V269 Q1802 253 1824 253 Q1883 253 1883 320 V608 Q1883 682 1810 682 H1778 Q1704 682 1704 608 V452 H1784 V599 Q1784 611 1796 611 Q1808 611 1808 599 V343 Q1808 331 1796 331 Q1784 331 1784 343 V404 H1704 Z"/>
+    <path id="pair" d="
+      M541 880 Q523 859 535 792 L548 741 L541 732 L540 723 L555 674 Q551 559 625 507 L633 499 L650 496 L655 488 L673 478 L667 469 L672 445 L690 446 L691 433 L697 433 L695 408 L685 406 L681 389 L665 375 L661 361 Q668 263 753 235 L745 218 Q753 207 781 200 L795 227 L810 230 L810 204 Q828 195 852 201 L852 214 L855 217 L853 228 L857 243 L868 249 L871 220 Q888 211 909 218 L911 244 L918 232 Q928 227 949 238 L953 244 L943 270 L945 274 L933 310 L928 324 L910 328 L909 343 L900 354 L898 365 L882 370 L873 385 L876 412 L866 444 L854 473 Q850 496 827 491 L828 502 L860 517 Q870 525 851 558 L886 593 L896 610 L905 607 L904 587 L911 585 L921 618 L928 622 L941 679 L946 685 L938 698 L939 708 L949 723 L959 761 L965 798 L970 880 Z
+      M1355 880 L1358 818 L1353 812 L1356 750 L1352 749 L1355 715 L1367 711 L1375 664 Q1400 615 1432 562 L1424 547 L1432 527 L1389 524 Q1368 521 1359 455 L1364 437 L1368 436 V345 L1364 332 L1367 314 L1379 305 Q1448 211 1538 227 Q1571 236 1596 276 Q1624 319 1624 415 L1618 445 L1622 472 L1628 494 Q1674 524 1697 604 L1706 647 L1714 656 L1726 654 L1728 664 L1739 675 L1730 739 L1736 746 L1702 880 Z"/>
+    <linearGradient id="falloff" x2="0" y2="1">
+      <stop offset="0.95" stop-color="white"/>
+      <stop offset="1"/>
+    </linearGradient>
+    <mask id="clear" maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="1080">
+      <rect width="1920" height="730" fill="url(#falloff)"/>
+      <use xlink:href="#pair" stroke="black" stroke-width="7" stroke-linejoin="round"/>
+    </mask>
+    <filter id="soft"><feGaussianBlur stdDeviation="13"/></filter>
+    <mask id="empty" maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="1080">
+      <rect width="1920" height="1080" fill="white"/>
+      <g filter="url(#soft)">
+        <rect x="373" y="47" width="858" height="676"/>
+        <rect x="1310" y="47" width="610" height="676"/>
+        <rect x="490" y="600" width="518" height="340"/>
+        <rect x="1310" y="600" width="470" height="340"/>
+      </g>
+    </mask>
+  </defs>
+  <g id="storm"><rect x="357" width="1563" height="880" mask="url(#empty)"/></g>
+  <g id="wordmark"><use xlink:href="#cspl"/></g>
+  <g id="season"><use xlink:href="#s15"/></g>
+  <g id="print"><rect x="357" width="1563" height="880" mask="url(#clear)"/></g>
+  <g id="figures"><use xlink:href="#pair" stroke="black" stroke-width="2" stroke-linejoin="round"/></g>
+</svg>

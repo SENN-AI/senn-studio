@@ -140,7 +140,8 @@ function App({ session }: { session?: WindowSession }) {
   useEffect(() => desktop.onSettings(reload), [])
   useEffect(reload, [])
   useEffect(() => {
-    if (query.has('editor')) document.title = 'CSPL 独立窗口 · ' + page
+    if (mini) document.title = 'SENN Studio · 迷你台'
+    else if (query.has('editor')) document.title = 'SENN Studio · 独立窗口 · ' + page
   }, [page])
   const appearance: Appearance = selection ?? info?.appearance ?? initialAppearance
   useEffect(() => {

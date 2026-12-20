@@ -98,7 +98,7 @@ function openWindow(small: boolean, editing = false, background = false) {
     height: small ? 370 : 820,
     minWidth: small ? 305 : 690,
     minHeight: small ? 300 : 480,
-    title: small ? 'CSPL · 迷你台' : 'CSPL 导播台',
+    title: small ? 'SENN Studio · 迷你台' : 'SENN Studio',
     show: false,
     enableLargerThanScreen: mac && quiet,
     alwaysOnTop: small,
@@ -323,7 +323,7 @@ function launch() {
       CSPL_TEST_LEGACY: '0',
     },
     stdio: 'pipe',
-    serviceName: 'CSPL 本地播出',
+    serviceName: 'SENN Studio 本地播出',
   })
   service = child
   child.on('message', async (message) => {
@@ -418,6 +418,7 @@ function launch() {
 }
 
 async function boot() {
+  if (mac) app.dock?.setIcon(icon)
   if (startup.error) throw Error(startup.error)
   const protectedRoots = isolated ? protectedLibraries(normalProfile) : []
   if (isolated) {
@@ -443,18 +444,18 @@ async function boot() {
     }
     done({ requestHeaders: details.requestHeaders })
   })
-  tray = new Tray(icon)
-  tray.setToolTip('CSPL 导播台')
+  tray = new Tray(mac ? path.join(__dirname, 'trayTemplate.png') : icon)
+  tray.setToolTip('SENN Studio')
   if (!mac) {
     tray.on('double-click', activateMain)
     tray.on('balloon-click', activateMain)
   }
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: '打开导播台', click: activateMain },
+      { label: '打开 SENN Studio', click: activateMain },
       { label: '迷你台', click: () => { if (lifecycle.service === 'ready' && !exitPending(lifecycle)) openWindow(true) } },
       { type: 'separator' },
-      { label: '紧急停止 CSPL', click: () => trigger('emergency') },
+      { label: '紧急停止播出', click: () => trigger('emergency') },
       { label: '退出导播台', click: () => void quit() },
     ]),
   )

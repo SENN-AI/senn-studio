@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -61,13 +63,33 @@ jobs:
 
       - name: Build the Windows application
         if: runner.os == 'Windows'
+        id: windows
         env:
           SENN_REMOTE_BROKER: ${{ vars.SENN_REMOTE_BROKER }}
           SENN_REMOTE_SUFFIX: ${{ vars.SENN_REMOTE_SUFFIX }}
-        run: npm run dist:win
+        run: |
+          if (Test-Path -LiteralPath releases/windows) { throw 'Expected an empty build destination' }
+          npm run dist:win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = Get-FileHash -Algorithm SHA256 -LiteralPath "releases/windows/CSPL-Director-$version-x64.exe"
+          $asar = Get-FileHash -Algorithm SHA256 -LiteralPath releases/windows/win-unpacked/resources/app.asar
+          "installer=$($installer.Hash)" >> $env:GITHUB_OUTPUT
+          "asar=$($asar.Hash)" >> $env:GITHUB_OUTPUT
 
       - name: Exercise the packaged desktop app
         if: runner.os == 'Windows'
         env:
           CSPL_TEST_EXECUTABLE: releases/windows/win-unpacked/CSPL-Director.exe
         run: npm run test:e2e
+
+      - name: Verify Windows NSIS install, RC5 replacement and uninstall
+        if: >-
+          github.event_name == 'push' && github.repository == 'SENN-AI/senn-studio' &&
+          github.ref == 'refs/heads/SENN-AI/rc6-studio' && !github.event.repository.fork &&
+          runner.environment == 'github-hosted' && runner.os == 'Windows' && runner.arch == 'X64'
+        timeout-minutes: 6
+        env:
+          SENN_INSTALLER_SHA256: ${{ steps.windows.outputs.installer }}
+          SENN_ASAR_SHA256: ${{ steps.windows.outputs.asar }}
+        run: node --import tsx scripts/verify-installer.mjs

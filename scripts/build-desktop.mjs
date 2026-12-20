@@ -35,12 +35,14 @@ await build({
   },
 })
 await copyFile('desktop/icon.ico', 'build/icon.ico')
-// Electron loads the adjacent @2x image on Retina displays. Reuse the PNGs in the Windows icon.
+// The macOS Dock uses the full-colour icon. The menu bar tints a separate transparent template.
+for (const name of ['trayTemplate.png', 'trayTemplate@2x.png'])
+  await copyFile('desktop/' + name, 'build/' + name)
 const ico = await readFile('desktop/icon.ico')
-for (const [size, name] of [[16, 'icon.png'], [32, 'icon@2x.png']]) {
+for (const [size, name] of [[128, 'icon.png'], [256, 'icon@2x.png']]) {
   let entry = 6
   const end = entry + ico.readUInt16LE(4) * 16
-  while (entry < end && ico[entry] !== size) entry += 16
+  while (entry < end && (ico[entry] || 256) !== size) entry += 16
   if (entry >= end) throw Error('桌面图标缺少 ' + size + 'px 图层')
   const offset = ico.readUInt32LE(entry + 12)
   const data = ico.subarray(offset, offset + ico.readUInt32LE(entry + 8))

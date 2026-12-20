@@ -8,8 +8,7 @@
 .event-copy small{color:var(--orange)}
 .event-copy h1{font-size:clamp(52px,6vw,122px);line-height:1.28;overflow-wrap:anywhere;margin:28px 0;max-height:630px;overflow:hidden}
 .custom-brand .holding-screen,.custom-brand .bp-backdrop,.custom-brand .today-screen,.custom-brand .holding-hero-art{background:linear-gradient(90deg,#080808ee,#12121275),var(--event-art) center /cover,#101010}
-.custom-brand .holding-brand-art,.custom-brand .holding-brand-mask:before,.custom-brand .holding-brand-mask:after{display:none}
-.holding-custom{position:absolute;top:30px;left:24px;width:290px;overflow-wrap:anywhere;color:#fff;font-size:46px}
+.holding-custom{position:absolute;top:30px;left:24px;width:290px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff;font-size:46px}
 .holding-zero{color:#fff;font:700 34px var(--font-cn);text-align:center}
 #holding-video-host{position:absolute;inset:0}
 .program .air-stage:has(.off-air){background:transparent}

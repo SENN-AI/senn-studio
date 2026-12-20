@@ -124,15 +124,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .holding-screen { background: #090909; }
 .holding-screen::before { z-index: 5; border-bottom-color: transparent; clip-path: none; }
 .holding-screen::after { z-index: 0; opacity: .16; }
-.holding-hero-art { position: absolute; left: 356px; top: 15px; right: 14px; height: 865px; z-index: 1; overflow: hidden; background-image: url('/holding/cspl-holding-bg.jpg'); background-position: -356px 1px; background-size: 1920px 1080px; background-repeat: no-repeat; pointer-events: none; }
-.holding-hero-art.has-video { z-index: 3; }
+.holding-hero-art { position: absolute; left: 356px; top: 15px; right: 14px; height: 865px; z-index: 1; overflow: hidden; pointer-events: none; }
+.holding-artwork { position: absolute; left: -356px; top: 1px; width: 1920px; height: 1080px; }
+.holding-artwork > *, .holding-artwork img, .holding-artwork svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.holding-atmosphere { background: radial-gradient(ellipse at 52% 53%, #1b1b1b, #070707 64%); }
+.holding-storm { mask-image: url('/holding/cspl-holding-masks.svg#storm'); }
+.holding-wordmark { clip-path: inset(0 640px 0 0); }
+.holding-season { clip-path: inset(0 0 0 1280px); }
+.holding-wordmark svg { mask-image: url('/holding/cspl-holding-masks.svg#wordmark'); }
+.holding-season svg { mask-image: url('/holding/cspl-holding-masks.svg#season'); }
+.holding-print { mask-image: url('/holding/cspl-holding-masks.svg#print'); }
+.holding-figures { mask-image: url('/holding/cspl-holding-masks.svg#figures'); }
+.holding-hero-art:has(video) { z-index: 3; }
 .holding-video-stage { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: #050505; box-shadow: inset 0 0 0 1px rgba(242,242,240,.28); }
 .holding-video-stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-top: 1px solid rgba(242,242,240,.12); border-bottom: 1px solid rgba(242,242,240,.12); }
 .holding-video-stage video { display: block; width: 100%; height: 100%; object-fit: contain; background: #050505; opacity: 1; transition: opacity 180ms linear; }
 .holding-video-stage video.is-fading { opacity: 0; }
 .holding-brand-mask { position: absolute; left: 14px; top: 15px; z-index: 2; width: 342px; height: 303px; overflow: hidden; background: #090909; pointer-events: none; }
-.holding-brand-art { position: absolute; inset: 0; background-image: url('/holding/cspl-holding-bg.jpg'); background-position: -14px 1px; background-size: 1920px 1080px; background-repeat: no-repeat; mix-blend-mode: screen; filter: grayscale(1) contrast(2.4) brightness(1.08); }
-.holding-brand-mask::after { content: ''; position: absolute; left: 34px; right: 34px; top: 98px; height: 34px; z-index: 1; background: #090909; }
+.holding-brand-art { position: absolute; inset: 0; mix-blend-mode: screen; filter: grayscale(1) contrast(2.4) brightness(1.08); }
+.holding-brand-art img { position: absolute; left: -14px; top: 1px; width: 1920px; height: 1080px; }
+.holding-title { clip-path: inset(34px 1730px 980px 65px); }
+.holding-number { clip-path: inset(34px 1639px 980px 190px); }
+.holding-emblem { clip-path: inset(135px 1665px 792px 90px); }
 .holding-stage-label { position: absolute; left: 24px; right: 24px; top: 107px; z-index: 2; color: #f2f2ee; text-align: center; font-size: 16px; font-weight: 600; line-height: 1; letter-spacing: .32em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .holding-match-panel, .holding-countdown-panel, .holding-bottom-strip { position: absolute; z-index: 3; background: rgba(10,10,10,.96); border: 1px solid rgba(242,242,240,.34); }
 .holding-match-panel { left: 14px; top: 326px; width: 342px; height: 554px; display: grid; padding: 8px 16px; border-left: 0; }
@@ -161,7 +174,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .holding-sponsor-panel > span { color: #b5b5b0; font-size: 12px; font-weight: 700; letter-spacing: .3em; }
 .holding-sponsor-logos { height: 90px; margin-top: 6px; display: flex; align-items: center; justify-content: center; gap: 14px; }
 .holding-sponsor-logos img { width: 92px; height: 88px; object-fit: contain; filter: grayscale(1) brightness(1.42); }
-.holding-ambient-grain { position: absolute; left: 356px; top: 15px; right: 14px; height: 865px; z-index: 2; pointer-events: none; background-image: url('/holding/cspl-holding-bg.jpg'); background-position: -356px 1px; background-size: 1920px 1080px; background-repeat: no-repeat; opacity: .025; }
 .holding-scanline { position: absolute; left: 356px; top: 15px; right: 14px; height: 865px; z-index: 2; pointer-events: none; opacity: .13; background: linear-gradient(180deg, transparent 0 46%, rgba(245,245,240,.16) 50%, transparent 54% 100%); background-size: 100% 300px; }
 .holding-orange-node { position: absolute; left: 354px; top: 920px; z-index: 4; width: 7px; height: 7px; background: var(--orange); box-shadow: 0 0 0 1px #080808, 0 0 10px rgba(255,90,0,.28); animation: holding-node-breathe 19s ease-in-out infinite; }
 @keyframes holding-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
@@ -365,7 +377,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 @keyframes today-card-sweep { 0% { transform: translateX(-2%); opacity: .23; } 100% { transform: translateX(2%); opacity: .38; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .today-screen::after, .today-card::before, .bp-intro-lockup, .bp-card.is-dropping > *, .bp-stage-main.phase-cards, .bp-stage-main.phase-matchup, .bp-transition-sweep, .bp-finale, .bp-finale .team-block, .bp-finale .versus, .bp-finale .matchup-meta, .holding-ambient-grain, .holding-scanline, .holding-orange-node, .holding-ticker-track { animation: none !important; }
+  .today-screen::after, .today-card::before, .bp-intro-lockup, .bp-card.is-dropping > *, .bp-stage-main.phase-cards, .bp-stage-main.phase-matchup, .bp-transition-sweep, .bp-finale, .bp-finale .team-block, .bp-finale .versus, .bp-finale .matchup-meta, .holding-scanline, .holding-orange-node, .holding-ticker-track { animation: none !important; }
   .bp-stage-main.phase-matchup { opacity: 0; }.bp-transition-sweep { display: none; }.bp-finale, .bp-finale .team-block, .bp-finale .versus, .bp-finale .matchup-meta { opacity: 1; transform: none; translate: 0 0; }
   .holding-ticker-track { transform: none; }.holding-ticker-set:nth-child(2), .holding-ticker-set:first-child span:not(:first-child) { display: none; }
   .holding-video-stage video { transition: none; }

@@ -1,0 +1,109 @@
+import { spawnSync } from 'node:child_process'
+import {
+  linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { checkHost, checkPush, checkRegistration, manifest, scenario, verifyLegacy } from '../scripts/verify-installer.mjs'
+
+const ref = 'refs/heads/SENN-AI/rc6-studio'
+const repo = 'SENN-AI/senn-studio'
+const sha = 'a'.repeat(40)
+const host = {
+  GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', RUNNER_OS: 'Windows', RUNNER_ARCH: 'X64',
+  GITHUB_EVENT_NAME: 'push', GITHUB_JOB: 'check', GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: '123',
+  GITHUB_REF: ref, GITHUB_WORKFLOW_REF: repo + '/.github/workflows/ci.yml@' + ref, GITHUB_SHA: sha,
+  RUNNER_TEMP: 'D:\\a\\_temp', GITHUB_WORKSPACE: 'D:\\a\\senn-studio\\senn-studio',
+  LOCALAPPDATA: 'C:\\Users\\runneradmin\\AppData\\Local', APPDATA: 'C:\\Users\\runneradmin\\AppData\\Roaming',
+}
+
+it('直接运行安装验收时拒绝个人电脑，受控分支以外也不能执行', () => {
+  const result = spawnSync(process.execPath, ['scripts/verify-installer.mjs'], {
+    encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'false' }, timeout: 5000,
+  })
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('AssertionError')
+  checkHost(host, 'win32', 'x64')
+  for (const change of [
+    { RUNNER_ENVIRONMENT: 'self-hosted' }, { RUNNER_ENVIRONMENT: undefined }, { RUNNER_ARCH: 'ARM64' },
+    { GITHUB_EVENT_NAME: 'pull_request' }, { GITHUB_REF: 'refs/heads/master' }, { GITHUB_REPOSITORY: 'fork/senn-studio' },
+    { GITHUB_WORKFLOW_REF: 'another-workflow' }, { RUNNER_TEMP: 'D:\\a\\_temp\\..' }, { LOCALAPPDATA: 'C:\\Users\\me' },
+    { CSPL_INSTALL_ROOT: 'D:\\data' }, { PORT: '3190' },
+  ]) expect(() => checkHost({ ...host, ...change }, 'win32', 'x64')).toThrow()
+  expect(() => checkHost(host, 'win32', 'arm64')).toThrow()
+  expect(() => checkHost(host, 'darwin', 'x64')).toThrow()
+  const repository = { id: 123, full_name: repo, fork: false }
+  const event = { repository, ref, after: sha }
+  checkPush(host, event, sha)
+  for (const change of [{ fork: true }, { id: 456 }, { full_name: 'other/repo' }])
+    expect(() => checkPush(host, { ...event, repository: { ...repository, ...change } }, sha)).toThrow()
+  expect(() => checkPush(host, event, 'b'.repeat(40))).toThrow()
+})
+
+it('同版本覆盖与真正升级分开，拒绝降级和无效版本', () => {
+  expect(scenario('1.0.0-rc.5')).toBe('same-version replacement')
+  expect(scenario('1.0.0-rc.10')).toBe('upgrade')
+  expect(scenario('1.0.0')).toBe('upgrade')
+  for (const version of ['1.0.0-rc.4', '1.0.0-rc.6/other']) expect(() => scenario(version)).toThrow()
+})
+
+it('同名伪造 RC5、安装文件变更、硬链接或目录联接均不能作为本轮凭据', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'senn-installer-')))
+  try {
+    const dir = join(root, 'install')
+    mkdirSync(dir)
+    const file = join(dir, 'CSPL-Director-1.0.0-rc.5-x64.exe')
+    writeFileSync(file, 'invalid')
+    expect(() => verifyLegacy(file)).toThrow(/Untrusted RC5/)
+    const before = manifest(dir)
+    writeFileSync(file, 'changed')
+    expect(manifest(dir)).not.toEqual(before)
+    linkSync(file, join(root, 'hardlink'))
+    expect(() => manifest(dir)).toThrow()
+    symlinkSync(dir, join(root, 'junction'), 'junction')
+    expect(() => manifest(join(root, 'junction'))).toThrow()
+  } finally {
+    rmSync(root, { recursive: true })
+  }
+})
+
+it('安装与卸载标识、目录及两个快捷方式必须同时匹配，旧名残留或被重定向则停止', () => {
+  const dir = 'D:\\a\\_temp\\senn-nsis-run\\replace'
+  const target = dir + '\\CSPL-Director.exe'
+  const remove = '"' + dir + '\\Uninstall CSPL-Director.exe" /currentuser'
+  checkRegistration({ records: [], links: [] }, dir, undefined)
+  for (const name of ['CSPL 导播台', 'SENN Studio']) {
+    const product = { name, version: '1.0.0-rc.5' }
+    const record = {
+      ...product, dir, view: 'Registry64', display: name + ' ' + product.version, icon: target + ',0',
+      remove, quiet: remove + ' /S',
+    }
+    const links = ['DesktopDirectory', 'Programs'].map(kind => ({ kind, name, target, arguments: '' }))
+    const state = { records: [record], links }
+    checkRegistration(state, dir, product)
+    expect(() => checkRegistration(state, dir, undefined)).toThrow()
+    for (const change of [
+      { dir: 'D:\\real' }, { view: 'Registry32' }, { name: 'wrong' }, { version: '0.3.0' },
+      { remove: '"D:\\real\\uninstall.exe"' }, { quiet: remove + ' /S --delete-app-data' },
+    ]) expect(() => checkRegistration({ ...state, records: [{ ...record, ...change }] }, dir, product)).toThrow()
+    for (const invalid of [links.slice(1), [...links, links[0]], [{ ...links[0], target: 'other' }, links[1]]])
+      expect(() => checkRegistration({ ...state, links: invalid }, dir, product)).toThrow()
+  }
+})
+
+it('沿用只读 CI、25 分钟预算和打包版 E2E，安装操作只在托管 Windows 分支 push 追加', () => {
+  const { load } = createRequire(import.meta.url)('js-yaml')
+  const workflow = load(readFileSync('.github/workflows/ci.yml', 'utf8'))
+  expect(workflow.permissions).toEqual({ contents: 'read' })
+  const job = workflow.jobs.check
+  expect(job['timeout-minutes']).toBe(25)
+  const [e2e, installer] = job.steps.slice(-2)
+  expect(e2e).toMatchObject({ run: 'npm run test:e2e', env: { CSPL_TEST_EXECUTABLE: 'releases/windows/win-unpacked/CSPL-Director.exe' } })
+  expect(installer.run).toBe('node --import tsx scripts/verify-installer.mjs')
+  expect(installer.if.split(/\s*&&\s*/)).toEqual([
+    "github.event_name == 'push'", "github.repository == '" + repo + "'", "github.ref == '" + ref + "'",
+    '!github.event.repository.fork', "runner.environment == 'github-hosted'", "runner.os == 'Windows'", "runner.arch == 'X64'",
+  ])
+})

@@ -1,5 +1,5 @@
 // 0.3 旧版浏览器控制页，仅用于隔离兼容测试（npm run test:legacy），非桌面端主入口。
-import { createContext, useContext, type CSSProperties } from 'react';
+import { createContext, useContext, useId, type CSSProperties } from 'react';
 import type { Brand, Card } from './director/model';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
@@ -1498,6 +1498,35 @@ function HoldingVideoStage({ videos, muted }: { videos: HoldingVideo[]; muted: b
   </div>;
 }
 
+const holdingSource = '/holding/cspl-holding-bg.jpg';
+
+// Only the hidden strokes need a fill. Sample the unobstructed vertical of the L
+// at the same height, preserving the wear gradient without repainting the master.
+function HoldingInk() {
+  const id = useId();
+  return <svg width="1920" height="1080">
+    <defs>
+      <pattern id={id} width="70" height="1080" patternUnits="userSpaceOnUse">
+        <image href={holdingSource} x="-1036" width="1920" height="1080" />
+      </pattern>
+    </defs>
+    <rect width="1920" height="1080" fill={`url(#${id})`} />
+  </svg>;
+}
+
+function HoldingArtwork() {
+  return <div className="holding-artwork">
+    <div className="holding-atmosphere">
+      <img className="holding-storm" src={holdingSource} alt="" />
+    </div>
+    {['wordmark', 'season'].map(layer => <div key={layer} className={`holding-${layer}`}>
+      <HoldingInk />
+      <img className="holding-print" src={holdingSource} alt="" />
+    </div>)}
+    <img className="holding-figures" src={holdingSource} alt="" />
+  </div>;
+}
+
 function HoldingGraphic({ data, enableVideo, videoMuted }: { data: RenderData; enableVideo: boolean; videoMuted: boolean }) {
   const fallbackCountdown: HoldingCountdown = {
     status: 'idle',
@@ -1509,14 +1538,26 @@ function HoldingGraphic({ data, enableVideo, videoMuted }: { data: RenderData; e
   const countdown = data.holdingCountdown ?? fallbackCountdown;
   const remainingSeconds = useHoldingSeconds(countdown);
   const matches = data.holding.matches.slice(0, data.holding.matchCount);
-  const eventTitle=useContext(seasonContext);
-  const announcements = data.holding.announcements.map((item) => item.trim()).filter(Boolean);
+  const custom = data.brand?.custom;
+  const season = useContext(seasonContext);
+  const eventTitle = custom && season.trim() === 'CSPL S15' ? '' : season;
+  const announcements = data.holding.announcements.map((item) => item.trim())
+    .filter(item => item && !(custom && item === '感谢观看 CSPL S15'));
   const sponsors = data.holding.sponsors.filter((item) => item.logo);
   const visibleVideos = getVisibleHoldingVideos(data.holding.videos);
   return <div className={`graphic holding-screen ${countdown.status === 'running' ? 'is-counting' : ''}`}>
-    <div className={`holding-hero-art ${enableVideo && visibleVideos.length ? 'has-video' : ''}`} aria-hidden="true">{import.meta.env.MODE !== 'legacy' || data.brand ? <div id="holding-video-host" /> : enableVideo && <HoldingVideoStage videos={visibleVideos} muted={videoMuted} />}</div>
-    <div className="holding-ambient-grain" aria-hidden="true" />
-    <div className="holding-brand-mask" aria-hidden="true"><div className="holding-brand-art" />{data.brand?.custom&&<b className="holding-custom">{eventTitle}</b>}<span className="holding-stage-label">{data.holding.stageLabel}</span></div>
+    <div className="holding-hero-art" aria-hidden="true">
+      {!custom && <HoldingArtwork />}
+      {import.meta.env.MODE !== 'legacy' || data.brand ? <div id="holding-video-host" /> : enableVideo && <HoldingVideoStage videos={visibleVideos} muted={videoMuted} />}
+    </div>
+    <div className="holding-brand-mask" aria-hidden="true">
+      {custom ? <b className="holding-custom">{eventTitle}</b> : <div className="holding-brand-art">
+        <img className="holding-title" src={holdingSource} alt="" />
+        <img className="holding-number" src={holdingSource} alt="" />
+        <img className="holding-emblem" src={holdingSource} alt="" />
+      </div>}
+      <span className="holding-stage-label">{data.holding.stageLabel}</span>
+    </div>
     <div className="holding-scanline" aria-hidden="true" />
     <div className="holding-orange-node" aria-hidden="true" />
     <section className={`holding-match-panel holding-count-${matches.length}`} aria-label="比赛列表">

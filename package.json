@@ -1,5 +1,6 @@
 {
   "name": "cspl-obs-graphics",
+  "productName": "SENN Studio",
   "version": "1.0.0-rc.5",
   "description": "单机赛事导播台与 OBS 图形输出",
   "private": true,
@@ -72,7 +73,6 @@
   "main": "build/main.cjs",
   "build": {
     "appId": "org.cspl.director",
-    "productName": "CSPL 导播台",
     "executableName": "CSPL-Director",
     "directories": {
       "output": "releases/windows"
@@ -98,6 +98,7 @@
       "signExecutable": false
     },
     "nsis": {
+      "installerIcon": "desktop/icon.ico",
       "oneClick": false,
       "perMachine": false,
       "allowElevation": false,

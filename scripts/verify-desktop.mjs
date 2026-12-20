@@ -4,9 +4,9 @@ import { isolation } from './verify-isolation.mjs'
 import { windows, shortcuts, tray } from './verify-windows.mjs'
 import { interlocks, damagedSecret, cueDuringSave } from './verify-interlocks.mjs'
 import { runAcceptance } from './desktop-lifecycle.mjs'
-import { fixture, freePort, seed, launch, until } from './desktop-harness.mjs'
+import { fixture, freePort, seed, launch, startDesktop, until } from './desktop-harness.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { readFile, writeFile, appendFile } from 'node:fs/promises'
+import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -134,6 +134,42 @@ async function assertWindowsMuted(app, stage) {
     )
   }
   return windows
+}
+async function verifyStartupFailure() {
+  const broken = await fixture()
+  const profile = broken + '.profile'
+  await mkdir(profile)
+  const settings = path.join(profile, 'machine.json')
+  await writeFile(settings, '{')
+  const app = await startDesktop(broken, port, exe)
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('heading', { name: '启动失败' }).waitFor()
+    assert.equal(await page.title(), 'SENN Studio')
+    assert.equal(await page.locator('main[role=alert] strong').innerText(), 'SENN Studio')
+    await snapshot(app, page, 'startup-failure')
+    assert.equal(await readFile(settings, 'utf8'), '{')
+  } finally {
+    await app.close()
+  }
+}
+async function verifyStudioMark(page, appearance, mini = false) {
+  const mark = page.locator(mini ? '.studio-mark' : '.studio-brand i')
+  assert(await mark.isVisible())
+  const pixels = await mark.evaluate(async (element) => {
+    const image = new Image()
+    image.src = getComputedStyle(element).backgroundImage.match(/^url\("(.+)"\)$/)[1]
+    await image.decode()
+    const canvas = new OffscreenCanvas(256, 256)
+    const context = canvas.getContext('2d')
+    context.drawImage(image, 0, 0, 256, 256)
+    const sample = (x, y) => [...context.getImageData(x, y, 1, 1).data]
+    return [sample(128, 128), sample(200, 40), sample(48, 36), sample(180, 220)]
+  })
+  assert.deepEqual(pixels, [
+    appearance === 'dark' ? [248, 249, 251, 255] : [11, 12, 18, 255],
+    [255, 87, 10, 255], [0, 0, 0, 0], [0, 0, 0, 0],
+  ])
 }
 async function selectAppearance(w, id) {
   await w.getByRole('button', { name: '设置', exact: true }).click()
@@ -324,6 +360,18 @@ async function switchTools({ w, monitor }) {
 async function pasteSchedule(a) {
   const { w, monitor, call, raw, ack, openOutput, log } = a
   await assertWindowsMuted(a.app, '主窗口加载后')
+  assert.equal(await a.app.evaluate(({ app }) => app.getName()), 'SENN Studio')
+  assert.equal(await w.title(), 'SENN Studio')
+  if (process.platform === 'darwin') {
+    const icons = await a.app.evaluate(({ app, nativeImage }) => {
+      const image = (file) => nativeImage.createFromPath(app.getAppPath() + '/build/' + file)
+      const tray = image('trayTemplate.png')
+      const dock = image('icon.png')
+      return { tray: tray.getSize(), template: tray.isTemplateImage(), dock: dock.getSize() }
+    })
+    assert.deepEqual(icons, { tray: { width: 16, height: 16 }, template: true, dock: { width: 128, height: 128 } })
+    await log('mac-icons', icons)
+  }
   assert.equal(await w.evaluate(() => window.director.initialAppearance), 'dark')
   assert.equal(await w.locator('.director').getAttribute('data-appearance'), 'dark')
   await assert.rejects(w.evaluate(() => window.director.command('appearance', 'unknown')), /未知的界面外观/)
@@ -730,10 +778,20 @@ async function integration(a) {
   const editor = await until(() => app.windows().find((p) => p.url().includes('editor=1')), '三窗同步')
   await editor.locator('.director[data-appearance=dark]').waitFor()
   await mini.locator('.mini[data-appearance=dark]').waitFor()
+  assert.equal(await mini.title(), 'SENN Studio · 迷你台')
+  assert.match(await editor.title(), /^SENN Studio · 独立窗口 · /)
+  await verifyStudioMark(w, 'dark')
+  await verifyStudioMark(mini, 'dark', true)
   await selectAppearance(w, 'light')
   await editor.locator('.director[data-appearance=light]').waitFor()
   await mini.locator('.mini[data-appearance=light]').waitFor()
-  await assertWindowsMuted(app, '三窗同步浅白外观后')
+  await verifyStudioMark(w, 'light')
+  await verifyStudioMark(mini, 'light', true)
+  const windowsAfterSwitch = await assertWindowsMuted(app, '三窗同步浅白外观后')
+  const titles = windowsAfterSwitch.map(win => win.title)
+  assert(titles.includes('SENN Studio') && titles.includes('SENN Studio · 迷你台'))
+  assert(titles.some(title => title.startsWith('SENN Studio · 独立窗口 · ')))
+  await log('studio-brand', { titles, themes: ['dark', 'light'] })
   await w.getByRole('button', { name: '直播台', exact: true }).click()
   const settings = JSON.parse(await readFile(path.join(root + '.profile', 'machine.json'), 'utf8'))
   assert.equal(settings.appearance, 'light')
@@ -820,7 +878,10 @@ async function main() {
   obsPort = soak ? Number(process.env.CSPL_TEST_OBS_PORT) : 0
   port = obsPort || (await freePort())
   await runAcceptance(async () => {
-    if (!soak && !process.argv.includes('--integration')) await run(pasteSchedule)
+    if (!soak && !process.argv.includes('--integration')) {
+      await verifyStartupFailure()
+      await run(pasteSchedule)
+    }
     if (!soak) {
       await isolation(port, exe)
       const fresh = await fixture()

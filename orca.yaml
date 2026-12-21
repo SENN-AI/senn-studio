@@ -1,7 +1,0 @@
-scripts:
-  setup: node senn setup
-setupAgentStartupPolicy: wait-for-setup
-defaultTabs:
-  - title: 开发
-  - title: 预览与验收
-    command: node senn

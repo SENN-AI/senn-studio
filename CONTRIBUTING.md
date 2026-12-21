@@ -15,9 +15,9 @@ node senn dev
 
 修改 OBS 播出模板或 CSPL 赛事包装视觉时，先完整阅读[视觉规范](docs/design/CSPL_VISUAL_SYSTEM.md)。桌面控制台提供暗黑（默认，`dark`）与浅白（`light`）两套外观，统一继承简洁圆角左轨排版，在「设置 → 外观与包装」切换，见 `src/director/appearance.css`，不影响 OBS 播出画面与声音。
 
-## Orca
+## 分支与会话
 
-在本机 Orca 中打开克隆目录。直接打开已有目录或跳过初始化时，手动执行上面的两条命令。确认 Orca 终端能找到 Node 和 npm。旧工作区如有同名本地脚本，切换分支前先在仓库外保留自己的版本。
+按[协作约定](AGENTS.md#codex-与-github-协作)核对工作区与相关 Issue、PR。新功能先执行 `git fetch origin`，从最新的 `origin/master` 建分支。续做已有功能时沿用原分支。日常在同一工作树串行开发，独立并行时才另建工作树并隔离资料库和端口。
 
 ## 提交前检查
 

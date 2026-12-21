@@ -77,9 +77,10 @@ export function verifyLegacy(path) {
 export function requestedPackage(event, version, output, hash) {
   // Actions contains() ignores case. Require the literal marker on this push's head commit.
   const head = event.head_commit
-  if (head?.id !== event.after || !head?.message?.includes('[rc6-windows-package]')) return
-  assert.equal(version, '1.0.0-rc.6')
-  const file = join(output, 'CSPL-Director-1.0.0-rc.6-x64.exe')
+  if (head?.id !== event.after || !head?.message?.includes('[v1.0.0-windows-package]')) return
+  if (head.message.toLowerCase().includes('[rc6-windows-package]')) return
+  assert.equal(version, '1.0.0')
+  const file = join(output, 'CSPL-Director-1.0.0-x64.exe')
   assert.equal(sha256(file), hash, 'Verified installer changed before upload')
   const { size } = stat(file)
   assert(size > 0)
@@ -386,7 +387,7 @@ async function main() {
     ], { encoding: 'utf8', timeout: 15000, env: { ...env, SENN_CHECKED_EXE: artifact.file } }).trim()
     assert.match(signature, /^[A-Za-z]+$/)
     console.log({ bytes: artifact.size, sha256: artifact.sha256, Authenticode: signature })
-    appendFileSync(env.GITHUB_OUTPUT, 'verified_rc6=true\n')
+    appendFileSync(env.GITHUB_OUTPUT, 'verified_v1_0_0=true\n')
   }
 }
 

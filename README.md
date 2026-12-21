@@ -4,19 +4,21 @@
 
 SENN Studio 是一款电竞赛事导播台，通过一个 OBS 浏览器来源播出画面和声音。导播台内的预览始终静音，编辑草稿不会改变正在播出的版本。
 
-**当前源码候选版 v1.0.0-rc.6 尚未发布。** 目前可下载的官方预发布版仍是 RC5，详见[旧版 RC5 预发布说明](https://github.com/SENN-AI/senn-studio/releases/tag/v1.0.0-rc.5)。
+**正式版 v1.0.0** · [发行说明与 SHA-256 校验值](https://github.com/SENN-AI/senn-studio/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md)
+
+Windows x64 安装包**未签名**。请从本项目的 GitHub Releases 下载，运行前核对 SHA-256。已有工作库的用户请先阅读[更新和回退步骤](docs/operator/QUICK_START.md#收工更新和回退)，停播、备份并从托盘退出后再安装。
 
 | 用途 | 从哪里打开 |
 | --- | --- |
-| 日常打开 · Windows x64 | **[下载旧版 v1.0.0-rc.5](https://github.com/SENN-AI/senn-studio/releases/download/v1.0.0-rc.5/CSPL-Director-1.0.0-rc.5-x64.exe)**，安装后从开始菜单或桌面打开「CSPL 导播台」，使用本机工作库 |
+| 日常打开 · Windows x64 | **[下载 SENN Studio v1.0.0](https://github.com/SENN-AI/senn-studio/releases/download/v1.0.0/CSPL-Director-1.0.0-x64.exe)**，安装后从开始菜单或桌面打开「SENN Studio」，使用本机工作库 |
 | 临时预览 · Mac | 首次按[源码与验证](#源码与验证)完成安装，再从 Finder 双击根目录的 [预览 SENN Studio（临时库）.command](预览%20SENN%20Studio（临时库）.command)。每次新建临时库，输出地址看终端。请先退出已有导播台 |
 | 开发 · Mac / Windows | 首次执行 `node senn setup`，日常用 `node senn dev`，提交前用 `node senn check`。本机打包位置见[安装包目录](releases/README.md) |
 
-目前 Mac 仅支持源码预览和开发，尚无独立安装包。`build/`、`dist/` 是构建文件，`Electron.app` 是开发运行时。[正式版 v0.3.0](https://github.com/SENN-AI/senn-studio/releases/tag/v0.3.0) 用户请按原版说明启动，升级前完整保留旧库。
+目前 Mac 仅支持源码预览和开发，尚无独立安装包。`build/`、`dist/` 是构建文件，`Electron.app` 是开发运行时。[旧版 RC5](https://github.com/SENN-AI/senn-studio/releases/tag/v1.0.0-rc.5) 和[历史版本 v0.3.0](https://github.com/SENN-AI/senn-studio/releases/tag/v0.3.0) 用户请按原版说明启动，升级前完整保留旧库。
 
 ## 第一次使用
 
-1. 在 Windows x64 上运行对应版本的安装程序，安装到独立的程序目录。当前源码构建的快捷方式名为「SENN Studio」，上方 RC5 下载版仍叫「CSPL 导播台」。程序文件仍为 `CSPL-Director.exe`，原工作库路径不变。日常工作可离线进行。
+1. 在 Windows x64 上运行安装程序，程序目录与资料目录分开。RC5 的「CSPL 导播台」快捷方式现名为「SENN Studio」。程序文件仍为 `CSPL-Director.exe`，默认工作库路径不变。日常工作可离线进行。
 2. 点「导赛程」，粘贴当天的对阵与时间，检查差异后合并。仅临时播一场时可在「赛程」选「+ 临时场」。
 3. 在设置中复制输出地址。在 OBS 添加浏览器来源，关闭「本地文件」，填入 `http://127.0.0.1:3190/render/live`，设置 1920 × 1080、60 FPS，启用「通过 OBS 控制音频」，关闭「不可见时关闭来源」。
 4. 预览「对阵」，点「上屏 · 对阵」核对 OBS 画面，用一段短录制检查声音和录制轨道。结束后从托盘退出软件。
@@ -39,7 +41,7 @@ SENN Studio 是一款电竞赛事导播台，通过一个 OBS 浏览器来源播
 
 控制窗口由桌面应用打开。桌面接口和 OBS 输出只监听本机回环地址。OBS 联动、全局快捷键和外部控制默认关闭。本机触发接口需单独启用并携带密钥，请勿将控制接口、地址或凭据转发到公网。软件不会启动推流或录制。
 
-RC5 的[手机遥控](docs/operator/REMOTE.md)默认关闭。此安装包未接入[项目证书服务](provision/README.md)，需由管理员按「高级方式」配置现场域名、手机信任的 HTTPS 证书和 `CSPL_REMOTE_DIR`。手机与电脑须在同一受信专网，扫码后还需电脑授权。仅遥控入口监听一张局域网网卡，退出即关闭。
+[手机遥控](docs/operator/REMOTE.md)默认关闭。未接入[项目证书服务](provision/README.md)的版本（包括 RC5）需由管理员按「高级方式」配置现场域名、手机信任的 HTTPS 证书和 `CSPL_REMOTE_DIR`。手机与电脑须在同一受信专网，扫码后还需电脑授权。仅遥控入口监听一张局域网网卡，退出即关闭。
 
 ## 源码与验证
 

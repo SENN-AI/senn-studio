@@ -95,16 +95,16 @@ jobs:
           SENN_ASAR_SHA256: ${{ steps.windows.outputs.asar }}
         run: node --import tsx scripts/verify-installer.mjs
 
-      - name: Keep the verified RC6 Windows installer for seven days
+      - name: Keep the verified v1.0.0 Windows installer for seven days
         if: >-
-          success() && steps.nsis.outcome == 'success' && steps.nsis.outputs.verified_rc6 == 'true' &&
+          success() && steps.nsis.outcome == 'success' && steps.nsis.outputs.verified_v1_0_0 == 'true' &&
           github.event_name == 'push' && github.repository == 'SENN-AI/senn-studio' &&
           github.ref == 'refs/heads/SENN-AI/rc6-studio' && !github.event.repository.fork &&
           runner.environment == 'github-hosted' && runner.os == 'Windows' && runner.arch == 'X64' &&
-          contains(github.event.head_commit.message, '[rc6-windows-package]')
+          contains(github.event.head_commit.message, '[v1.0.0-windows-package]')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: releases/windows/CSPL-Director-1.0.0-rc.6-x64.exe
+          path: releases/windows/CSPL-Director-1.0.0-x64.exe
           archive: false
           retention-days: 7
           if-no-files-found: error

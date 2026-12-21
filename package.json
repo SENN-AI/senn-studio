@@ -1,7 +1,7 @@
 {
   "name": "cspl-obs-graphics",
   "productName": "SENN Studio",
-  "version": "1.0.0-rc.6",
+  "version": "1.0.0",
   "description": "单机赛事导播台与 OBS 图形输出",
   "private": true,
   "type": "module",

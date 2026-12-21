@@ -121,23 +121,29 @@ it('安装与卸载标识、目录及两个快捷方式必须同时匹配，旧�
   }
 })
 
-it('仅接受当前提交的显式留存标记及验证过的 RC6 单文件', () => {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'senn-rc6-')))
+it('仅接受当前提交的正式版留存标记及验证过的 v1.0.0 单文件', () => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'senn-v1-')))
   try {
-    const version = '1.0.0-rc.6'
-    const head = { id: sha, message: 'test\n\n[rc6-windows-package]' }
+    const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+    expect(version).toBe('1.0.0')
+    const head = { id: sha, message: 'test\n\n[v1.0.0-windows-package]' }
     const event = { after: sha, head_commit: head }
     for (const invalid of [
       undefined, { ...head, id: 'b'.repeat(40) }, { ...head, message: 'ordinary push' },
       { ...head, message: 'rc6-windows-package' }, { ...head, message: '[RC6-WINDOWS-PACKAGE]' },
+      { ...head, message: 'v1.0.0-windows-package' }, { ...head, message: '[V1.0.0-WINDOWS-PACKAGE]' },
+      { ...head, message: '[rc6-windows-package]' }, { ...head, message: head.message + '\n[rc6-windows-package]' },
+      { ...head, message: '[RC6-WINDOWS-PACKAGE] ' + head.message },
     ]) expect(requestedPackage({ after: sha, head_commit: invalid }, version, root, sha)).toBeUndefined()
-    const file = join(root, 'CSPL-Director-1.0.0-rc.6-x64.exe')
+    const file = join(root, 'CSPL-Director-1.0.0-x64.exe')
     writeFileSync(join(root, 'other.exe'), 'other')
+    writeFileSync(join(root, 'CSPL-Director-1.0.0-rc.6-x64.exe'), 'other')
     expect(() => requestedPackage(event, version, root, sha)).toThrow()
     writeFileSync(file, 'verified')
     const hash = sha256(file)
     expect(requestedPackage(event, version, root, hash)).toEqual({ file, size: 8, sha256: hash })
-    expect(() => requestedPackage(event, '1.0.0-rc.7', root, hash)).toThrow()
+    for (const mismatch of ['1.0.0-rc.6', '1.0.0-rc.7', '1.0.1'])
+      expect(() => requestedPackage(event, mismatch, root, hash)).toThrow()
     expect(() => requestedPackage(event, version, root, sha)).toThrow()
     linkSync(file, join(root, 'alias'))
     expect(() => requestedPackage(event, version, root, hash)).toThrow()
@@ -165,12 +171,12 @@ it('沿用只读 CI、25 分钟预算和打包版 E2E，安装操作只在托管
   expect(installer.if.split(/\s*&&\s*/)).toEqual(hostedPush)
   expect(job.steps.filter((step: { uses?: string }) => step.uses?.startsWith('actions/upload-artifact@'))).toEqual([upload])
   expect(upload.if.split(/\s*&&\s*/)).toEqual([
-    'success()', "steps.nsis.outcome == 'success'", "steps.nsis.outputs.verified_rc6 == 'true'", ...hostedPush,
-    "contains(github.event.head_commit.message, '[rc6-windows-package]')",
+    'success()', "steps.nsis.outcome == 'success'", "steps.nsis.outputs.verified_v1_0_0 == 'true'", ...hostedPush,
+    "contains(github.event.head_commit.message, '[v1.0.0-windows-package]')",
   ])
   expect(upload.uses).toBe('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9')
   expect(upload.with).toEqual({
-    path: 'releases/windows/CSPL-Director-1.0.0-rc.6-x64.exe',
+    path: 'releases/windows/CSPL-Director-1.0.0-x64.exe',
     archive: false, 'retention-days': 7, 'if-no-files-found': 'error',
   })
 })

@@ -79,6 +79,10 @@ function scheduleSleep(win: BrowserWindow) {
   }, 1400)
   sleepTimers.set(win, timer)
 }
+// Reopening clears the marker. Completion of an old task must not put a reopened window to sleep.
+function recheckSleep(win?: BrowserWindow) {
+  if (win && sleepTimers.has(win)) scheduleSleep(win)
+}
 function hideWindow(win: BrowserWindow) {
   win.hide()
   scheduleSleep(win)
@@ -475,7 +479,7 @@ async function boot() {
     if (key === 'controls-loaded') {
       if (owner !== mini) sleeping.delete(role)
       controlsLoaded(owner.webContents)
-      if (sleepTimers.has(owner)) scheduleSleep(owner)
+      recheckSleep(owner)
       return
     }
     if (key === 'reconnect') {
@@ -493,7 +497,7 @@ async function boot() {
       return
     }
     if (key === 'uploads-finished') {
-      if (sleepTimers.has(owner)) scheduleSleep(owner)
+      recheckSleep(owner)
       return
     }
     if (exitPending(lifecycle) && key !== 'info') throw Error('导播台正在退出')
@@ -523,12 +527,15 @@ async function boot() {
     }
     dispatch('task-started')
     try {
-      if (key === 'export')
-        return await exportPng(
+      if (key === 'export') {
+        const filename = await exportPng(
           origin,
           prefs.root,
           typeof value === 'string' && /^draft-[a-z]+$/.test(value) ? value : 'live',
         )
+        recheckSleep(owner)
+        return filename
+      }
       if (!['settings', 'password', 'rotateKey', 'showKey', 'info'].includes(key))
         return await prefs.command(key, value, ask)
       return await serializeCredentials(async () => {
@@ -538,7 +545,7 @@ async function boot() {
           const hadShortcuts = prefs.hasShortcuts()
           prefs.bind(trigger)
           if (prefs.hasShortcuts() && !main) openWindow(false, false, true)
-          if (hadShortcuts && !prefs.hasShortcuts() && main && sleepTimers.has(main)) scheduleSleep(main)
+          if (hadShortcuts && !prefs.hasShortcuts()) recheckSleep(main)
         }
         await syncCredentials(service)
         for (const win of [main, editor, mini]) {

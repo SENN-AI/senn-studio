@@ -3,6 +3,7 @@ import { eventMaps } from '../src/season/model.ts'
 import { seedHolding, verifyHoldingArt } from './verify-holding-art.mjs'
 import { isolation } from './verify-isolation.mjs'
 import { windows, shortcuts, tray } from './verify-windows.mjs'
+import { verifyExportSleep } from './verify-export-sleep.mjs'
 import { interlocks, damagedSecret, cueDuringSave } from './verify-interlocks.mjs'
 import { runAcceptance } from './desktop-lifecycle.mjs'
 import { checkReceipt, observeOutput } from './output-receipt.mjs'
@@ -844,6 +845,8 @@ async function integration(a) {
   await log('desktop', await a.metrics())
   await tray(a)
   await assertWindowsMuted(app, '托盘重开后')
+  await verifyExportSleep(a)
+  await assertWindowsMuted(app, '长导出休眠重开后')
   await action('opening')
   const good = await ack('opening')
   await page.evaluate(() => {

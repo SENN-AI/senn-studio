@@ -12,7 +12,7 @@ const required = {
   staging: [],
   'reviewed-changes': [],
   isolation: ['uploadDuringClose'],
-  integration: ['output', 'desktop', 'tray'],
+  integration: ['output', 'desktop', 'tray', 'export-sleep'],
   holding: ['output'],
 }
 const measurements = new Set(['startup', ...Object.values(required).flat()])

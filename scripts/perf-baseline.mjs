@@ -254,7 +254,7 @@ export function extractPerfSamples(rows, { strict = false } = {}) {
     } else if (row.type === 'settingsSleep') {
       add('residentMB', data.before?.residentMB)
       add('residentMB', data.after?.residentMB)
-    } else if (row.type === 'uploadDuringClose') {
+    } else if (row.type === 'uploadDuringClose' || row.type === 'export-sleep') {
       add('trayMB', data.released?.residentMB)
     }
   }

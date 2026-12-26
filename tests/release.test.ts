@@ -19,7 +19,7 @@ const duration = 8 * 3600000
 const guide = readFileSync('docs/v1-execution.md', 'utf8').replaceAll('\r\n', '\n')
 const samples = {
   startupMs: Array(9).fill(2200), feedbackMs: [100], receiptMs: [80, 45, 80, 80],
-  residentMB: [230, 200, 240], trayMB: [140, 150], idleCpu: [1],
+  residentMB: [230, 200, 240], trayMB: [140, 150, 139], idleCpu: [1],
 }
 const run = { platform: 'win32', arch: 'x64', commit, asarSha256, status: 'pass', kind: 'desktop', samples }
 const row = (type: string, data: object, ms = 0) => JSON.stringify({ at: new Date(ms), type, data })
@@ -38,8 +38,10 @@ const desktopRows = scenarios.flatMap(source => {
     rows.push({ type: 'settingsSleep', data: { before: { residentMB: 230 }, after: { residentMB: 200 } } })
   if (source === 'isolation')
     rows.push({ type: 'uploadDuringClose', data: { uploading: { residentMB: 420 }, released: { residentMB: 140 } } })
-  if (source === 'integration')
+  if (source === 'integration') {
     rows.push({ type: 'desktop', data: { residentMB: 240 } }, { type: 'tray', data: { residentMB: 150, cpu: 1 } })
+    rows.push({ type: 'export-sleep', data: { released: { residentMB: 139 } } })
+  }
   return rows.map((entry, i) => ({ at: new Date(0), source, folder: 'test-' + source, line: i + 1, ...entry }))
 })
 function desktopLog(rows = desktopRows, summary: object = run) {
@@ -216,6 +218,7 @@ it.each([
   ['staging', 'startup', { ms: null }, '启动'],
   ['operator', 'settingsSleep', { after: { residentMB: 251 } }, '常驻内存'],
   ['isolation', 'uploadDuringClose', { released: { residentMB: 151 } }, '托盘'],
+  ['integration', 'export-sleep', { released: { residentMB: 151 } }, '托盘'],
 ] as const)('完整桌面汇总不能掩盖 %s 中的异常原始样本 %s', (source, type, change, reason) => {
   const rows = structuredClone(desktopRows)
   const target = rows.find(r => r.source === source && r.type === type)!

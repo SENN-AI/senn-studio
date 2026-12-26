@@ -19,7 +19,7 @@ const measurements = new Set(['startup', ...Object.values(required).flat()])
 const diagnostics = {
   'late-image-fault': '故意加载缺失图片，验证迟到的错误回执',
   serviceFailure: '主动中断本机服务，验证重连和退出',
-  uploadDuringClose: 'uploading 为人为限速期间的快照，仅 released 计入托盘内存',
+  uploadDuringClose: 'uploading 为首个上传请求暂缓期间的快照，仅 released 计入托盘内存',
 }
 
 // Preserve source row numbers, never copy the absolute paths or unrelated application logs.

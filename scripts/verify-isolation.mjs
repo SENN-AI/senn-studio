@@ -61,20 +61,26 @@ async function uploadDuringClose(a, root) {
   const handle = w.locator('.cspl-media-handle[draggable=true]').first()
   await handle.waitFor()
   assert.equal(await handle.evaluate((el) => getComputedStyle(el).cursor), 'grab')
-  const session = await w.context().newCDPSession(w)
-  await session.send('Network.enable')
-  await session.send('Network.emulateNetworkConditions', {
-    offline: false,
-    latency: 2,
-    downloadThroughput: -1,
-    uploadThroughput: 128000,
-  })
-  let uploading, clock
+  // A slow runner can finish both throttled uploads while dismissing the exit
+  // dialog. Hold the first real request across both closes, then let both save.
+  const release = Promise.withResolvers()
+  let held, uploading, clock
+  const holdUpload = route => {
+    held = release.promise.then(() => route.continue())
+    return held
+  }
+  const folder = (await w.evaluate(() => window.director.command('info'))).root
+  const savedTracks = async () => {
+    const state = JSON.parse(await readFile(path.join(folder, 'data/state.json'), 'utf8'))
+    return state.studio.book.events[0].profile.media.playlists.pause.length
+  }
+  await w.route('**/api/assets', holdUpload, { times: 1 })
   try {
     await w
       .getByLabel('上传暂停', { exact: true })
       .setInputFiles([path.join(root, 'data/assets/pause.wav'), path.join(root, 'data/assets/victory.wav')])
     await w.getByText('上传暂停 1/2').waitFor()
+    await until(() => !!held, '首个音频上传请求在途')
     await select('直播台')
     await closeMain(app)
     const blocked = w.getByRole('alertdialog')
@@ -86,18 +92,13 @@ async function uploadDuringClose(a, root) {
     assert(!w.isClosed(), '上传期间休眠销毁了窗口')
     uploading = await a.metrics()
     assert(uploading.memory.some((entry) => entry.role === 'main'))
-    const folder = (await w.evaluate(() => window.director.command('info'))).root
-    await until(
-      async () => {
-        const next = JSON.parse(await readFile(path.join(folder, 'data/state.json'), 'utf8'))
-        return next.studio.book.events[0].profile.media.playlists.pause.length === 3
-      },
-      '隐藏窗口后完整上传并保存两首曲目',
-      18000,
-    )
+    assert.equal(await savedTracks(), 1, '上传完成前不能写入新曲目')
   } finally {
-    await session.detach().catch(() => {})
+    release.resolve()
+    await held
+    await w.unroute('**/api/assets', holdUpload)
   }
+  await until(async () => (await savedTracks()) === 3, '隐藏窗口后完整上传并保存两首曲目', 18000)
   await until(() => w.isClosed(), '后台上传保存完成后释放主台渲染进程')
   const released = await waitForRenderers(a, [])
   await reopenMain(a)

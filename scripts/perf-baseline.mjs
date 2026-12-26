@@ -235,13 +235,20 @@ function pushPerfSample(samples, key, value) {
  */
 export function extractPerfSamples(rows) {
   const samples = { startupMs: [], feedbackMs: [], receiptMs: [], residentMB: [], trayMB: [], idleCpu: [] }
+  let actionSignal
   for (const row of Array.isArray(rows) ? rows : []) {
     if (!row || typeof row !== 'object') continue
     const data = row.data && typeof row.data === 'object' ? row.data : {}
     if (row.type === 'startup') pushPerfSample(samples, 'startupMs', data.ms)
     else if (row.type === 'interaction') pushPerfSample(samples, 'feedbackMs', 'feedbackMs' in data ? data.feedbackMs : data.ms)
-    else if (row.type === 'output') pushPerfSample(samples, 'receiptMs', data.delay)
-    else if (row.type === 'desktop' || row.type === 'soak') pushPerfSample(samples, 'residentMB', data.residentMB)
+    else if (row.type === 'output') {
+      actionSignal = data.signal
+      pushPerfSample(samples, 'receiptMs', data.delay)
+    } else if (row.type === 'desktop' || row.type === 'soak') {
+      pushPerfSample(samples, 'residentMB', data.residentMB)
+      // Heartbeats repeat the first delay for a signal. Count a new signal during BP only once.
+      if (row.type === 'soak' && data.signal !== actionSignal) pushPerfSample(samples, 'receiptMs', data.delay)
+    }
     else if (row.type === 'tray') {
       pushPerfSample(samples, 'trayMB', data.residentMB)
       pushPerfSample(samples, 'idleCpu', data.cpu)

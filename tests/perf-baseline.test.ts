@@ -3,6 +3,16 @@ import { PERF_THRESHOLDS, evaluatePerfMetrics, extractPerfSamples } from '../scr
 
 type PerfStatus = 'pass' | 'warn' | 'fail' | 'skipped'
 
+it('同一信号的心跳不重复计时，轮末已经推进的信号单独计入', () => {
+  const rows = [
+    { type: 'output', data: { signal: 1, delay: 15 } },
+    { type: 'soak', data: { signal: 1, delay: 15 } },
+    { type: 'output', data: { signal: 2, delay: 22 } },
+    { type: 'soak', data: { signal: 3, delay: 31 } },
+  ]
+  expect(extractPerfSamples(rows).receiptMs).toEqual([15, 22, 31])
+})
+
 type PerfMetricResult = {
   key: string
   label: string

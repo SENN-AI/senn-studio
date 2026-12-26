@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, realpath, writeFile, appendFile } from 'node:fs/promise
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { cleanupOnFailure, withCleanup } from './desktop-lifecycle.mjs'
+import { checkReceipt, observeOutput, readyForReceipt } from './output-receipt.mjs'
 import { createReadyState } from '../tests/fixtures.ts'
 
 // macOS lacks physical key codes for F21–F24. Keep the Windows test bindings intact.
@@ -97,9 +98,11 @@ export async function launch(root, port, exe) {
   })
   let w
   const log = async (type, data) => {
-    const row = JSON.stringify({ at: new Date(), type, data })
-    console.log(row)
-    await appendFile(path.join(root, 'evidence.jsonl'), row + '\n')
+    const row = { at: new Date().toISOString(), type, data }
+    const line = JSON.stringify(row)
+    console.log(line)
+    await appendFile(path.join(root, 'evidence.jsonl'), line + '\n')
+    return row
   }
   const raw = (route, data, method = data ? 'POST' : 'GET', page = w) =>
     page.evaluate(
@@ -127,15 +130,21 @@ export async function launch(root, port, exe) {
     if (r.status !== 200) throw Error(action + ' ' + JSON.stringify(r.data))
     return r.data
   }
-  const ack = async (label) => {
+  const readOutput = async (label, minute) => {
+    let sample
     const info = await until(async () => {
       const m = await monitor()
-      if (m.connected && m.signal === m.receipt?.signal && m.receipt.at > Date.now() - 5000) return m
-    }, '输出回执 ' + label)
-    assert.equal(info.receipt.error, '')
-    await log('output', { label, ...info.receipt, visible: info.live.visible })
-    return info
+      sample = { ...observeOutput(label, m), minutes: minute }
+      if (readyForReceipt(sample)) return m
+    }, (minute ? '第 ' + minute + ' 次稳定性采样' : '') + '输出回执 ' + label).catch(async error => {
+      if (sample) await log('output', sample)
+      throw error
+    })
+    const row = await log('output', sample)
+    checkReceipt(row, minute)
+    return { info, row }
   }
+  const ack = async label => (await readOutput(label)).info
   let browser
   const openOutput = async () => {
     browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
@@ -226,6 +235,7 @@ export async function launch(root, port, exe) {
     run: (test) => withCleanup(test, close),
     close,
     openOutput,
+    readOutput,
     ack,
     errors,
   }

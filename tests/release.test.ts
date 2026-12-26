@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { checkRelease } from '../scripts/check-release.mjs'
+import { checkReceipt } from '../scripts/output-receipt.mjs'
 import { PERF_THRESHOLDS } from '../scripts/perf-baseline.mjs'
 
 const { version: current } = JSON.parse(readFileSync('package.json', 'utf8'))
@@ -19,12 +20,16 @@ const samples = { startupMs: [2200], feedbackMs: [100], receiptMs: [80], residen
 const run = { platform: 'win32', arch: 'x64', commit, asarSha256, status: 'pass', kind: 'desktop', samples }
 const row = (type: string, data: object, ms = 0) => JSON.stringify({ at: new Date(ms), type, data })
 const startup = row('startup', { ms: 2100, package: true })
+const receipt = (minute: number, at: number, signal = minute) => ({
+  label: 'matchup', minutes: minute, connected: 1, at, delay: 45, error: '', signal, expectedSignal: signal,
+  revision: minute, expectedRevision: minute,
+})
 const soakRows = [
   startup,
   row('endurance-start', { obs: true }),
   ...Array.from({ length: 480 }, (_, i) => [
-    row('output', { label: 'matchup', delay: 45, error: '' }, i * 60000),
-    row('soak', { minutes: i + 1, fps: 60, residentMB: 238 }, (i + 1) * 60000),
+    row('output', receipt(i + 1, i * 60000), i * 60000),
+    row('soak', { fps: 60, residentMB: 238, ...receipt(i + 1, (i + 1) * 60000) }, (i + 1) * 60000),
   ]).flat(),
   row('endurance-complete', { elapsed: duration }, duration),
   row('perf-baseline', { ...run, kind: 'soak', samples: { startupMs: [2100], receiptMs: [45], residentMB: [238] } }, duration),
@@ -185,4 +190,67 @@ it.each([
 it('完整桌面汇总不能掩盖同一份日志里已超标的原始样本', () => {
   write('desktop.jsonl', row('startup', { package: true, ms: 5000 }) + '\n' + row('perf-baseline', run))
   expect(() => verify()).toThrow(/启动至可操作/)
+})
+
+function changeReceipt(type: 'output' | 'soak', patch: object) {
+  const rows = [...soakRows]
+  const index = 2 + (123 - 1) * 2 + Number(type === 'soak')
+  const observation = JSON.parse(rows[index])
+  expect(observation.type).toBe(type)
+  Object.assign(observation.data, patch)
+  rows[index] = JSON.stringify(observation)
+  write('soak.jsonl', rows.join('\n'))
+}
+
+for (const type of ['output', 'soak'] as const) {
+  it.each([
+    ['图片报错', { error: '有图片加载失败' }],
+    ['无错误字段', { error: undefined }],
+    ['输出断开', { connected: 0 }],
+    ['信号不符', { signal: 1 }],
+    ['版本不符', { revision: 1 }],
+    ['未记录目标', { expectedSignal: undefined }],
+    ['超时', { at: (type === 'soak' ? 123 : 122) * 60000 - 5000 }],
+    ['未来时间', { at: duration }],
+    ['回执时延无效', { delay: -1 }],
+  ] as const)(`第 123 轮 ${type} %s，后续正常也拒绝放行`, (_, patch) => {
+    changeReceipt(type, patch)
+    expect(() => verify()).toThrow(/123.*回执/)
+  })
+}
+
+it('轮末允许 BP 推进到新的信号，每次回执分别对齐当时的输出', () => {
+  changeReceipt('soak', { signal: 124, expectedSignal: 124 })
+  expect(verify()).toBe(nsis.installerSha256)
+})
+
+it('在线和离线都拒绝同一信号中途改变首次确认时延', () => {
+  const start = JSON.parse(row('output', { ...receipt(54, 0, 182), delay: 1517 }))
+  const end = JSON.parse(row('soak', { ...receipt(54, 60000, 182), delay: 6920 }, 60000))
+  expect(() => checkReceipt(end, 54, start)).toThrow(/54.*同一信号.*时延/)
+  changeReceipt('soak', { delay: 46 })
+  expect(() => verify()).toThrow(/123.*同一信号.*时延/)
+})
+
+it('在线分钟末检查要求同一轮的动作回执，拒绝缺失、画面错配和过早复用', () => {
+  const start = JSON.parse(row('output', receipt(1, 0)))
+  const end = JSON.parse(row('soak', receipt(1, 60000), 60000))
+  expect(() => checkReceipt(end, 1, start)).not.toThrow()
+  expect(() => checkReceipt(end, 1)).toThrow(/配对/)
+  for (const patch of [{ label: 'ending' }, { minutes: 2 }])
+    expect(() => checkReceipt(end, 1, { ...start, data: { ...start.data, ...patch } })).toThrow(/配对/)
+  expect(() => checkReceipt(end, 1, end)).toThrow(/配对/)
+  expect(() => checkReceipt(end, 1, { ...start, at: end.at })).toThrow(/配对/)
+})
+
+it('轮末新信号的慢回执不能被动作后的快回执掩盖', () => {
+  changeReceipt('soak', { signal: 124, expectedSignal: 124, delay: 250 })
+  expect(() => verify()).toThrow(/输出确认/)
+})
+
+it('拒绝把另一画面的回执或同一帧重复当作一分钟后的检查', () => {
+  changeReceipt('soak', { label: 'ending' })
+  expect(() => verify()).toThrow(/123.*回执/)
+  changeReceipt('soak', { at: 122 * 60000 })
+  expect(() => verify()).toThrow(/123.*回执/)
 })

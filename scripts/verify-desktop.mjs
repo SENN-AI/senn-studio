@@ -5,6 +5,7 @@ import { isolation } from './verify-isolation.mjs'
 import { windows, shortcuts, tray } from './verify-windows.mjs'
 import { interlocks, damagedSecret, cueDuringSave } from './verify-interlocks.mjs'
 import { runAcceptance } from './desktop-lifecycle.mjs'
+import { checkReceipt, observeOutput } from './output-receipt.mjs'
 import { fixture, freePort, seed, launch, startDesktop, until } from './desktop-harness.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises'
@@ -835,9 +836,24 @@ async function integration(a) {
   await log('desktop', await a.metrics())
   await tray(a)
   await assertWindowsMuted(app, '托盘重开后')
+  await action('opening')
+  const good = await ack('opening')
+  await page.evaluate(() => {
+    const broken = document.createElement('img')
+    broken.src = '/assets/missing-late-receipt.png'
+    document.body.append(broken)
+  })
+  const late = await until(async () => {
+    const m = await monitor()
+    if (m.receipt?.error === '有图片加载失败') return m
+  }, '上屏后才出现的图片错误')
+  assert.equal(late.signal, good.signal)
+  const row = await log('late-image-fault', { minutes: 1, ...observeOutput('opening', late) })
+  assert.throws(() => checkReceipt(row, 1), /分钟末.*画面报错/)
+  await action('emergency')
 }
 async function endurance(a) {
-  const { w, log, action, ack, monitor, metrics } = a
+  const { w, log, action, readOutput, monitor, metrics } = a
   if (obsPort) await until(async () => (await monitor()).connected === 1, '等待隔离 OBS', 150000)
   else await a.openOutput()
   await metrics()
@@ -848,13 +864,14 @@ async function endurance(a) {
   do {
     const name = ['matchup', 'opening', 'bp', 'game', 'break', 'ending', 'emergency'][i % 7]
     await action(name)
-    await ack(name)
+    const { row } = await readOutput(name, i + 1)
     if (i === 0) await snapshot(a.app, w, 'soak-' + i)
     await sleep(SOAK_INTERVAL_MS)
-    const m = await monitor()
-    assert(m.connected === 1 && m.receipt?.signal === m.signal && Date.now() - m.receipt.at < 5000)
+    i++
+    const memory = await metrics()
+    const sample = observeOutput(name, await monitor())
+    checkReceipt(await log('soak', { minutes: i, ...sample, ...memory }), i, row)
     assert.deepEqual(a.errors, [])
-    await log('soak', { minutes: ++i, fps: m.receipt.fps, ...(await metrics()) })
   } while (performance.now() - start < SOAK_DURATION_MS)
   await action('emergency')
   await log('endurance-complete', { elapsed: performance.now() - start })

@@ -6,6 +6,7 @@ import {
   PERF_THRESHOLDS, SOAK_DURATION_MS, SOAK_INTERVAL_MS, evaluatePerfMetrics, extractPerfSamples, parseEvidenceRows,
 } from './perf-baseline.mjs'
 import { isStableVersion, sha256 } from './verify-installer.mjs'
+import { checkReceipt } from './output-receipt.mjs'
 
 function requireEvidence(condition, reason) {
   if (!condition) throw Error(reason)
@@ -41,17 +42,18 @@ function checkEndurance(rows) {
     '未完成连续 8 小时验收')
   let previous = first
   let count = 0
-  let received = false
-  for (const { type, at, data } of rows.slice(start + 1, end)) {
+  let received
+  for (const row of rows.slice(start + 1, end)) {
+    const { type, at, data } = row
+    const time = Date.parse(at)
     if (type === 'output') {
-      requireEvidence(!received && data.error === '' && Number.isFinite(data.delay) && data.delay >= 0,
-        `第 ${count + 1} 次稳定性采样输出回执异常`)
-      received = true
+      requireEvidence(!received && time >= previous, `第 ${count + 1} 次稳定性采样输出回执重复或乱序`)
+      checkReceipt(row, count + 1)
+      received = row
     }
     if (type !== 'soak') continue
-    requireEvidence(received, `第 ${count + 1} 次稳定性采样缺少输出回执`)
-    received = false
-    const time = Date.parse(at)
+    checkReceipt(row, count + 1, received)
+    received = undefined
     requireEvidence(data.minutes === ++count && Number.isFinite(data.residentMB) && data.residentMB >= 0
       && time > previous && time - previous < 2 * SOAK_INTERVAL_MS, `第 ${count} 次稳定性采样缺失或次序错误`)
     previous = time

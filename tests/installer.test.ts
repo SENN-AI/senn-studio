@@ -10,7 +10,7 @@ import {
   checkHost, checkLaunch, checkPush, checkRegistration, manifest, requestedPackage, scenario, sha256, verifyLegacy,
 } from '../scripts/verify-installer.mjs'
 
-const ref = 'refs/heads/SENN-AI/rc6-studio'
+const ref = 'refs/heads/release/windows'
 const repo = 'SENN-AI/senn-studio'
 const sha = 'a'.repeat(40)
 const host = {
@@ -28,9 +28,13 @@ it('直接运行安装验收时拒绝个人电脑，受控分支以外也不能�
   expect(result.status).toBe(1)
   expect(result.stderr).toContain('AssertionError')
   checkHost(host, 'win32', 'x64')
+  for (const other of ['refs/heads/master', 'refs/heads/SENN-AI/rc6-studio', ref + '-preview']) {
+    const env = { ...host, GITHUB_REF: other, GITHUB_WORKFLOW_REF: repo + '/.github/workflows/ci.yml@' + other }
+    expect(() => checkHost(env, 'win32', 'x64')).toThrow()
+  }
   for (const change of [
     { RUNNER_ENVIRONMENT: 'self-hosted' }, { RUNNER_ENVIRONMENT: undefined }, { RUNNER_ARCH: 'ARM64' },
-    { GITHUB_EVENT_NAME: 'pull_request' }, { GITHUB_REF: 'refs/heads/master' }, { GITHUB_REPOSITORY: 'fork/senn-studio' },
+    { GITHUB_EVENT_NAME: 'pull_request' }, { GITHUB_REPOSITORY: 'fork/senn-studio' },
     { GITHUB_WORKFLOW_REF: 'another-workflow' }, { RUNNER_TEMP: 'D:\\a\\_temp\\..' }, { LOCALAPPDATA: 'C:\\Users\\me' },
     { CSPL_INSTALL_ROOT: 'D:\\data' }, { PORT: '3190' },
   ]) expect(() => checkHost({ ...host, ...change }, 'win32', 'x64')).toThrow()
@@ -42,6 +46,7 @@ it('直接运行安装验收时拒绝个人电脑，受控分支以外也不能�
   for (const change of [{ fork: true }, { id: 456 }, { full_name: 'other/repo' }])
     expect(() => checkPush(host, { ...event, repository: { ...repository, ...change } }, sha)).toThrow()
   expect(() => checkPush(host, event, 'b'.repeat(40))).toThrow()
+  expect(() => checkPush(host, { ...event, after: 'b'.repeat(40) }, sha)).toThrow()
 })
 
 it('同版本覆盖与真正升级分开，拒绝降级和无效版本', () => {
@@ -121,29 +126,32 @@ it('安装与卸载标识、目录及两个快捷方式必须同时匹配，旧�
   }
 })
 
-it('仅接受当前提交的正式版留存标记及验证过的 v1.0.0 单文件', () => {
+it.each(['1.0.0', '1.2.34'])('仅接受当前提交匹配 %s 的正式版留存标记和验证过的单文件', version => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'senn-v1-')))
   try {
-    const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
-    expect(version).toBe('1.0.0')
-    const head = { id: sha, message: 'test\n\n[v1.0.0-windows-package]' }
+    const head = { id: sha, message: `test\n\n[v${version}-windows-package]` }
     const event = { after: sha, head_commit: head }
     for (const invalid of [
       undefined, { ...head, id: 'b'.repeat(40) }, { ...head, message: 'ordinary push' },
       { ...head, message: 'rc6-windows-package' }, { ...head, message: '[RC6-WINDOWS-PACKAGE]' },
-      { ...head, message: 'v1.0.0-windows-package' }, { ...head, message: '[V1.0.0-WINDOWS-PACKAGE]' },
+      { ...head, message: `v${version}-windows-package` }, { ...head, message: head.message.toUpperCase() },
+      { ...head, message: head.message + '\n[v0.1.0-windows-package]' },
       { ...head, message: '[rc6-windows-package]' }, { ...head, message: head.message + '\n[rc6-windows-package]' },
       { ...head, message: '[RC6-WINDOWS-PACKAGE] ' + head.message },
     ]) expect(requestedPackage({ after: sha, head_commit: invalid }, version, root, sha)).toBeUndefined()
-    const file = join(root, 'CSPL-Director-1.0.0-x64.exe')
+    const file = join(root, `CSPL-Director-${version}-x64.exe`)
     writeFileSync(join(root, 'other.exe'), 'other')
     writeFileSync(join(root, 'CSPL-Director-1.0.0-rc.6-x64.exe'), 'other')
     expect(() => requestedPackage(event, version, root, sha)).toThrow()
     writeFileSync(file, 'verified')
     const hash = sha256(file)
     expect(requestedPackage(event, version, root, hash)).toEqual({ file, size: 8, sha256: hash })
-    for (const mismatch of ['1.0.0-rc.6', '1.0.0-rc.7', '1.0.1'])
+    for (const mismatch of ['1.0.0-rc.6', '1.0.0-rc.7', '2.0.5'])
       expect(() => requestedPackage(event, mismatch, root, hash)).toThrow()
+    for (const invalid of [version + '-rc.1', '../' + version, version + '+meta']) {
+      const marked = { ...event, head_commit: { id: sha, message: `[v${invalid}-windows-package]` } }
+      expect(() => requestedPackage(marked, invalid, root, hash)).toThrow()
+    }
     expect(() => requestedPackage(event, version, root, sha)).toThrow()
     linkSync(file, join(root, 'alias'))
     expect(() => requestedPackage(event, version, root, hash)).toThrow()
@@ -171,12 +179,12 @@ it('沿用只读 CI、25 分钟预算和打包版 E2E，安装操作只在托管
   expect(installer.if.split(/\s*&&\s*/)).toEqual(hostedPush)
   expect(job.steps.filter((step: { uses?: string }) => step.uses?.startsWith('actions/upload-artifact@'))).toEqual([upload])
   expect(upload.if.split(/\s*&&\s*/)).toEqual([
-    'success()', "steps.nsis.outcome == 'success'", "steps.nsis.outputs.verified_v1_0_0 == 'true'", ...hostedPush,
-    "contains(github.event.head_commit.message, '[v1.0.0-windows-package]')",
+    'success()', "steps.nsis.outcome == 'success'", "steps.nsis.outputs.verified_installer != ''", ...hostedPush,
+    "contains(github.event.head_commit.message, '-windows-package]')",
   ])
   expect(upload.uses).toBe('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9')
   expect(upload.with).toEqual({
-    path: 'releases/windows/CSPL-Director-1.0.0-x64.exe',
+    path: '${{ steps.nsis.outputs.verified_installer }}',
     archive: false, 'retention-days': 7, 'if-no-files-found': 'error',
   })
 })

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { activeEvent, importContext } from '../../src/season/model.ts'
 import { actionContext, migrate, scene, profile, initProfile } from '../../src/director/model.ts'
 
-import { combineStudio, keyed } from '../../src/shared/reconcile.mjs'
+import { combineStudio, keyed, shareSnapshot } from '../../src/shared/reconcile.mjs'
 
 /**
  * @typedef {import('../../src/shared/state.ts').GraphicState} GraphicState
@@ -112,8 +112,9 @@ export function createStore({ get, commit, dataDir }) {
       if (!origin || !current || importContext(origin, base.library) !== importContext(current, state.studio.library))
         throw Object.assign(Error('赛程或资料已变更，本次没有导入。请重新核对。'), { code: 'RECHECK' })
     }
-    const studio = combineStudio(base, next, state.studio, resolveAt === state.studioRevision)
-    if (same(studio, state.studio)) return
+    const merged = combineStudio(base, next, state.studio, resolveAt === state.studioRevision)
+    if (same(merged, state.studio)) return
+    const studio = shareSnapshot(state.studio, merged)
     validateStudio(studio)
     if (
       !keyed(studio.book.events) ||

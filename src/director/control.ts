@@ -4,7 +4,8 @@ import { actionContext, appendUploads, immediateStop, mixerContext, usesSyncedOu
 import type { MediaStatus, MediaCommand, Channel, Track } from '../media/model'
 import type { BroadcastStatus } from '../broadcast/model'
 import { prepareImageForUpload } from '../shared/image-upload'
-import { combineStudio } from '../shared/reconcile.mjs'
+import { combineStudio, shareSnapshot } from '../shared/reconcile.mjs'
+import { createSerialTaskQueue } from '../shared/save-queue'
 import type { Appearance, DesktopBridge, LocalSettings, Question } from '../shared/desktop'
 import { useQuestion } from './Dialogs'
 
@@ -82,6 +83,14 @@ export async function api<T>(path: string, data?: unknown, method = data ? 'POST
   return result
 }
 let activeUploads = 0
+// One controller per document. Only retry a sleep check that actually hit
+// work in progress. The main process owns the hide/reopen marker.
+let sleepAfterWork = false
+function retrySleep() {
+  if (!sleepAfterWork || activeUploads) return
+  sleepAfterWork = false
+  void desktop.command('activity-finished')
+}
 export async function upload(file: File) {
   activeUploads++
   try {
@@ -92,6 +101,7 @@ export async function upload(file: File) {
     return (await api<{ url: string }>(isVideo ? 'videos' : 'assets', form)).url
   } finally {
     activeUploads--
+    retrySleep()
   }
 }
 
@@ -140,6 +150,10 @@ export function useDirector(
   const current = useRef<Snapshot | undefined>(undefined)
   const savedBase = useRef<Snapshot | undefined>(undefined)
   const activeActions = useRef(0)
+  function actionFinished() {
+    activeActions.current--
+    if (!activeActions.current) retrySleep()
+  }
   const version = useRef(0)
   const undo = useRef(initialUndo)
   const [conflict, setConflict] = useState<number>()
@@ -147,7 +161,7 @@ export function useDirector(
   const dirty = useRef(false)
   const block = useRef(false)
   const scheduled = useRef<number>(0)
-  const pending = useRef<Promise<void> | null>(null)
+  const [writes] = useState(createSerialTaskQueue)
   const actionEpoch = useRef(0)
   const displayed = useRef<number | undefined>(undefined)
   useLayoutEffect(() => {
@@ -311,7 +325,13 @@ export function useDirector(
       const info = await api<Monitor>('monitor?scene=' + encodeURIComponent(target))
       if (seq !== requestSeq.current) return
       actionEpoch.current = Math.max(actionEpoch.current, info.epoch)
-      update(info)
+      // Receipt timestamps change every poll. Keep the preview inputs stable
+      // unless a picture, playback phase or clock value actually changed.
+      update(previous => previous ? {
+        ...info,
+        live: shareSnapshot(previous.live, info.live),
+        clock: shareSnapshot(previous.clock, info.clock),
+      } : info)
       const released = held.current && !document.querySelector('[data-unsaved=true]')
       if (!current.current || (!dirty.current && (version.current < info.revision || released))) await reload(false, seq)
       if (seq === requestSeq.current) connect(true)
@@ -348,55 +368,54 @@ export function useDirector(
       return api<Snapshot>('studio', { revision: latest.revision, studio: merged }, 'PUT')
     }
   }
-  function flush(): Promise<void> {
-    window.clearTimeout(scheduled.current)
-    if (pending.current) return pending.current
-    if (block.current) return Promise.reject(Error('草稿未保存，请先处理保存提示'))
-    if (!dirty.current) return Promise.resolve()
-    pending.current = (async () => {
-      try {
-        while (dirty.current && current.current) {
-          const saved = current.current
-          const next = await writeDraft(saved)
-          resolveAt.current = undefined
-          setConflict(undefined)
-          const accepted = forEditor(next)
-          if (held.current?.removed) throw Error('原赛事已移除，无法保存。请先复制输入再载入最新草稿。')
-          // A conflicting edit during PUT must retain its original base for the next retry.
-          const updated = current.current === saved ? accepted :
-            { ...accepted, studio: mergeDraft(saved.studio, current.current.studio, accepted) }
-          if (current.current === saved) {
-            dirty.current = false
-            mark(false)
-          }
-          savedBase.current = next
-          apply(updated)
-          fail('')
-        }
-      } catch (e) {
-        resolveAt.current = undefined
-        setConflict(e instanceof Failure && e.info.conflict ? e.info.revision : undefined)
-        block.current = true
-        fail(
-          e instanceof Failure && e.info.conflict
-            ? '另一个窗口也改了同一处。请核对后选择要保留的内容。'
-            : e instanceof TypeError
-              ? '无法连接本机服务，修改已留在本窗口。'
-              : (e as Error).message,
-        )
-        throw e
+  function remember(before: Studio, after: Studio) {
+    undo.current = [...undo.current.slice(-49), { before, after }]
+    setCount(undo.current.length)
+  }
+  function acceptWrite(sent: Snapshot, next: Snapshot, imported?: Studio) {
+    const latest = current.current!
+    const persisted = { ...next, studio: shareSnapshot(imported ?? sent.studio, next.studio) }
+    const accepted = forEditor(persisted)
+    if (held.current?.removed) throw Error('原赛事已移除，无法保存。请先复制输入再载入最新草稿。')
+    // Advance the persisted base only after merging edits made while the request was in flight.
+    const studio = latest === sent ? accepted.studio : mergeDraft(sent.studio, latest.studio, accepted)
+    if (imported) remember(sent.studio, imported)
+    savedBase.current = persisted
+    dirty.current = studio !== accepted.studio
+    mark(dirty.current)
+    resolveAt.current = undefined
+    setConflict(undefined)
+    fail('')
+    apply(dirty.current ? { ...accepted, studio } : accepted)
+  }
+  async function saveEdits() {
+    if (block.current) throw Error('草稿未保存，请先处理保存提示')
+    try {
+      while (dirty.current && current.current) {
+        const sent = current.current
+        acceptWrite(sent, await writeDraft(sent))
       }
-    })().finally(() => {
-      pending.current = null
-    })
-    return pending.current
+    } catch (e) {
+      resolveAt.current = undefined
+      setConflict(e instanceof Failure && e.info.conflict ? e.info.revision : undefined)
+      block.current = true
+      fail(
+        e instanceof Failure && e.info.conflict
+          ? '另一个窗口也改了同一处。请核对后选择要保留的内容。'
+          : e instanceof TypeError
+            ? '无法连接本机服务，修改已留在本窗口。'
+            : (e as Error).message,
+      )
+      throw e
+    }
+  }
+  function flush() {
+    window.clearTimeout(scheduled.current)
+    return writes.enqueue(saveEdits)
   }
   function change(studio: Studio, record = true) {
     if (!current.current) return
-    if (record) {
-      undo.current = [...undo.current.slice(-49), { before: current.current.studio, after: studio }]
-      setCount(undo.current.length)
-    }
+    if (record) remember(current.current.studio, studio)
     dirty.current = true
     mark(true)
     apply({ ...current.current, studio })
@@ -411,25 +430,22 @@ export function useDirector(
     const origin = state.studio
     const event = activeEvent(origin.book)
     try {
-      await flush()
-      const saved = current.current!
-      const latest = activeEvent(saved.studio.book)
-      if (importContext(event, origin.library) !== importContext(latest, saved.studio.library))
-        throw Error('比赛资料已变更，输入已保留。请重新核对。')
-      const studio = combineStudio(origin, { ...origin, book }, saved.studio)
-      const next = await api<Snapshot>(
-        'studio',
-        { revision: saved.revision, studio: forService(studio), importEvent: event.id },
-        'PUT',
-      )
-      const updated = current.current === saved ? next :
-        { ...next, studio: mergeDraft(saved.studio, current.current!.studio, next) }
-      undo.current = [...undo.current.slice(-49), { before: saved.studio, after: studio }]
-      setCount(undo.current.length)
-      savedBase.current = next
-      held.current = undefined
-      apply(updated)
-      return activeEvent(next.studio.book)
+      // Uploads can finish even while the import form is inert. Queue their writes behind the import.
+      return await writes.enqueue(async () => {
+        await saveEdits()
+        const sent = current.current!
+        const latest = activeEvent(sent.studio.book)
+        if (importContext(event, origin.library) !== importContext(latest, sent.studio.library))
+          throw Error('比赛资料已变更，输入已保留。请重新核对。')
+        const studio = combineStudio(origin, { ...origin, book }, sent.studio)
+        const next = await api<Snapshot>(
+          'studio',
+          { revision: sent.revision, studio: forService(studio), importEvent: event.id },
+          'PUT',
+        )
+        acceptWrite(sent, next, studio)
+        return activeEvent(next.studio.book)
+      })
     } catch (e) {
       if (document.querySelector('dialog[open]')) setImportError((e as Error).message)
       else notify((e as Error).message)
@@ -438,6 +454,7 @@ export function useDirector(
     } finally {
       committing.current = false
       setImporting(false)
+      if (!returnToInput.current) retrySleep()
       void refresh()
     }
   }
@@ -474,6 +491,7 @@ export function useDirector(
     } finally {
       resolvingNow.current = false
       setResolving(false)
+      retrySleep()
     }
   }
   async function resolveDraft(keep: boolean) {
@@ -570,10 +588,11 @@ export function useDirector(
       if (action === 'emergency') notify('已下达急停，请核对 OBS 画面和声音')
       return result
     } catch (e) {
+      sleepAfterWork = false
       notify((e as Error).message)
       throw e
     } finally {
-      activeActions.current--
+      actionFinished()
       void refresh()
     }
   }
@@ -584,9 +603,10 @@ export function useDirector(
       await api('clock', { action, seconds })
       await refresh()
     } catch (error) {
+      sleepAfterWork = false
       notify(String(error))
     } finally {
-      activeActions.current--
+      actionFinished()
     }
   }
   async function mix({ action, value }: Pick<MediaCommand, 'action' | 'value'>) {
@@ -604,9 +624,10 @@ export function useDirector(
       await api('mixer', { action, value, revision: version.current, epoch })
       await refresh()
     } catch (e) {
+      sleepAfterWork = false
       notify((e as Error).message)
     } finally {
-      activeActions.current--
+      actionFinished()
     }
   }
   async function copyOutput() {
@@ -667,15 +688,17 @@ export function useDirector(
         return
       }
       const closing = key === 'flush' || key === 'flush-exit' || key === 'flush-idle'
-      if ((key === 'sleep' || closing) && committing.current) return false
-      if ((key === 'sleep' || closing) && activeUploads) throw Error('请等待素材上传完成')
+      if (closing && committing.current) return false
+      if (closing && activeUploads) throw Error('请等待素材上传完成')
       if (key === 'sleep') {
-        const keepOpen = () =>
-          !current.current || activeActions.current || resolvingNow.current || committing.current || activeUploads || pendingBp() ||
-          document.querySelector('[data-unsaved=true]:not([inert] *),[data-keep-awake=true]') ||
-          document.querySelector(
-            '.shade[open],.conflict,.editor,.settings,.ss-split,.ss-panel textarea:not(details textarea, .ss-bp textarea:placeholder-shown),.cspl-media-message,input[type=file]:focus',
-          )
+        const keepOpen = () => {
+          sleepAfterWork = !!(activeUploads || activeActions.current || resolvingNow.current || committing.current)
+          return !current.current || sleepAfterWork || pendingBp() ||
+            document.querySelector('[data-unsaved=true]:not([inert] *),[data-saving-password=true],[data-keep-awake=true]') ||
+            document.querySelector(
+              '.shade[open],.conflict,.editor,.ss-split,.ss-panel textarea:not(details textarea, .ss-bp textarea:placeholder-shown),input[type=file]:focus',
+            )
+        }
         if (keepOpen()) return false
         await flush()
         if (keepOpen() || dirty.current || block.current) return false

@@ -80,6 +80,7 @@ describe('BP card animation styles', () => {
   it('adds restrained ambient motion to the schedule preview and disables it for reduced motion', () => {
     expect(css).toMatch(/@keyframes\s+today-ambient-drift/);
     expect(css).toMatch(/@keyframes\s+today-card-sweep/);
+    expect(css).toMatch(/\.today-screen::after\s*\{[^}]*mix-blend-mode:\s*normal/);
     expect(css).not.toContain('.live-ribbon');
     expect(css).toMatch(/prefers-reduced-motion:[^{]+\{[\s\S]*\.today-screen::after/);
   });

@@ -3,6 +3,7 @@ import { combine } from '../shared/reconcile.mjs'
 import { Upload, Trash2 } from 'lucide-react'
 import { activeEvent, updateEvent, setMatch } from '../season/model'
 import { MediaPanel, type MediaPanelProps } from '../media'
+import type { Channel } from '../media/model'
 import { type LibraryTeam, type LibraryMap } from '../shared/state'
 import { type Snapshot, matchProfile, type Profile } from './model'
 import { upload, type Control } from './control'
@@ -66,8 +67,14 @@ type Asset = (LibraryTeam | LibraryMap) & {
   displayName?: string
   alternate?: string
 }
-export function Library({ s, c, mixer }: Props & { mixer: MediaPanelProps }) {
-  const [type, choose] = useState<'teams' | 'maps' | 'tracks'>('teams')
+export type LibraryView = 'teams' | 'maps' | Channel
+export function Library({ s, c, mixer, view, select }: Props & {
+  mixer: MediaPanelProps
+  view: LibraryView
+  select: (view: LibraryView) => void
+}) {
+  const media = view !== 'teams' && view !== 'maps'
+  const type = media ? 'tracks' : view
   const [q, filter] = useState('')
   const [draft, edit] = useState<Asset>()
   const [creating, setCreating] = useState(false)
@@ -120,7 +127,7 @@ export function Library({ s, c, mixer }: Props & { mixer: MediaPanelProps }) {
     c.notify(remove ? '已移出，可撤销' : '已更新素材草稿')
   }
   return (
-    <section className="subpage">
+    <section className="subpage" data-keep-awake={!!q}>
       <div className="inline">
         {(['teams', 'maps', 'tracks'] as const).map((t, i) => (
           <button
@@ -129,7 +136,7 @@ export function Library({ s, c, mixer }: Props & { mixer: MediaPanelProps }) {
             className={type === t ? 'selected' : ''}
             onClick={async () => {
               if (type === t || !(await c.leaveEditor())) return
-              choose(t)
+              select(t === 'tracks' ? 'pause' : t)
               edit(undefined)
               filter('')
             }}
@@ -165,8 +172,8 @@ export function Library({ s, c, mixer }: Props & { mixer: MediaPanelProps }) {
           </>
         )}
       </div>
-      {type === 'tracks' ? (
-        <MediaPanel {...mixer} />
+      {media ? (
+        <MediaPanel {...mixer} selection={{ kind: view, setKind: select }} />
       ) : (
         <>
           {draft && (

@@ -1,5 +1,43 @@
 /** @type {(left: unknown, right: unknown) => boolean} */
-const same = (left, right) => JSON.stringify(left) === JSON.stringify(right)
+const same = (left, right) => left === right || JSON.stringify(left) === JSON.stringify(right)
+
+/**
+ * HTTP creates a fresh tree on every save. Keep unchanged branches shared across
+ * immutable revisions and undo entries, without changing the JSON key order.
+ * @template T
+ * @param {T} previous
+ * @param {T} next
+ * @returns {T}
+ */
+export function shareSnapshot(previous, next) {
+  if (previous === next || !previous || !next || typeof previous !== 'object' ||
+      typeof next !== 'object' || Array.isArray(previous) !== Array.isArray(next)) return next
+  if (Array.isArray(previous) && Array.isArray(next)) {
+    const shared = next.map((item, index) => shareSnapshot(previous[index], item))
+    if (previous.length === next.length && shared.every((item, index) => item === previous[index])) return previous
+    return /** @type {T} */ (shared)
+  }
+  const old = /** @type {Record<string, unknown>} */ (previous)
+  const value = /** @type {Record<string, unknown>} */ (next)
+  const before = Object.keys(old)
+  const keys = Object.keys(value)
+  let equal = before.length === keys.length
+  let result = value
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]
+    if (!Object.hasOwn(old, key)) {
+      equal = false
+      continue
+    }
+    const child = shareSnapshot(old[key], value[key])
+    if (before[i] !== key || child !== old[key]) equal = false
+    if (child === value[key]) continue
+    if (result === value) result = { ...value }
+    result[key] = child
+  }
+  return equal ? previous : /** @type {T} */ (result)
+}
+
 /** @param {unknown} items @returns {boolean} */
 export const keyed = (items) =>
   Array.isArray(items) &&

@@ -72,8 +72,83 @@ async function confirmSequence({ call, raw, monitor, action, log }) {
   await log('macro-confirmation', { firstPublish: true, unchangedRevision: true, display: true })
 }
 
+// A confirmed display must use the revision produced by the preceding steps, including media-only edits.
+export async function publicationSequence({ call, raw, action, monitor, log }) {
+  const { studio } = await call('studio')
+  const [first, second] = studio.book.events[0].matches
+  const id = 'custom:publication'
+  const save = async (value) =>
+    call('studio', { studio: value, revision: (await call('studio')).revision }, 'PUT')
+  const results = []
+  const staleRejected = []
+  for (const entry of [id, 'custom']) {
+    const invoke = ({ epoch, revision, live }, approved) => raw('action', {
+      action: entry,
+      payload: { id: entry === 'custom' ? id : undefined, epoch, revision, liveRevision: live.revision, approved },
+    })
+    for (const [scene, edit, hidden, repeat] of [
+      ['matchup'], ['bp'], ['break'], ['bp', 'pause'], ['bp', 'bp', true],
+      ['bp', 'bp'], ['break', 'videoGroup'], ['break', 'video'], ['bp', 'bp', false, true],
+    ]) {
+      const next = structuredClone(studio)
+      const { actions, media } = next.book.events[0].profile
+      const steps = [...(repeat ? [scene] : []), scene, 'next', 'hide', 'show']
+        .map(action => ({ kind: 'local', action, delayMs: 0 }))
+      actions.push({ id, label: '切场后显示原版', steps })
+      await save(next)
+      await action(scene)
+      if (hidden) await action('hide')
+      if (edit === 'videoGroup') media.videoGroup = '第二组'
+      else if (edit) media.channels[edit].volume = 37
+      if (edit) await save(next)
+      const before = await monitor()
+      const prompt = await invoke(before)
+      assert.equal(prompt.status, 409)
+      assert(prompt.data.warnings.some(line => line.includes('即将播出')))
+      assert.equal((await monitor()).live.revision, before.live.revision)
+      const confirmed = await invoke(before, prompt.data.approved)
+      const after = await monitor()
+      const label = [entry, scene, edit, hidden && 'hidden', repeat && 'repeat'].filter(Boolean).join('/')
+      results.push({ label, status: confirmed.status, error: confirmed.data.error })
+      if (confirmed.status !== 200) continue
+      assert.equal(after.live.visible, true, label)
+      assert.equal(after.live.match.id, first.id, label)
+      assert.equal(after.live.revision, before.live.revision + Number(!!edit && edit !== 'pause'), label)
+      assert.equal((await call('studio')).studio.book.events[0].currentId, second.id, label)
+      if (scene === 'bp') {
+        assert.equal(after.live.bpPlayback.runId, before.live.bpPlayback.runId + Number(edit === 'bp'), label)
+        assert.equal(after.live.bpPlayback.audioSuppressed, true, label)
+      }
+    }
+    for (const interrupt of ['emergency', 'next']) {
+      const next = structuredClone(studio)
+      const steps = ['bp', 'next', 'hide', 'show'].map(action => ({ kind: 'local', action, delayMs: 0 }))
+      next.book.events[0].profile.actions.push({ id, label: '切场后显示原版', steps })
+      await save(next)
+      await action('bp')
+      const current = await monitor()
+      const prompt = await invoke(current)
+      assert.equal(prompt.status, 409)
+      assert(prompt.data.approved)
+      await action(interrupt)
+      const before = await call('studio')
+      assert.equal((await invoke(current, prompt.data.approved)).status, 409)
+      const after = await call('studio')
+      assert.equal(after.revision, before.revision)
+      assert.equal(after.live.revision, before.live.revision)
+      assert.equal(after.live.visible, before.live.visible)
+      staleRejected.push({ entry, interrupt })
+    }
+  }
+  await action('emergency')
+  await save(studio)
+  await log('publication-sequence', { results, staleRejected })
+  assert.deepEqual(results.filter(result => result.status !== 200), [])
+}
+
 export async function interlocks(a, library, page) {
   await confirmSequence(a)
+  await publicationSequence(a)
   const { action, monitor, ack, call, raw, origin, w, log } = a
   const first = await call('studio')
   const event = first.studio.book.events[0]

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MediaEngine } from './engine';
 import type { MediaConfig, MediaCommand, MediaStatus } from './model';
@@ -11,6 +11,29 @@ type PlayerProps = {
   template: string;
   report: (status: MediaStatus) => void;
 };
+
+// Let Chromium initialise the first audio decoder before the first cue. One silent
+// 48 kHz PCM sample, never played. No draft track is requested or selected here.
+function prepareAudio() {
+  const pcm = atob('UklGRiYAAABXQVZFZm10IBAAAAABAAEAgLsAAAB3AQACABAAZGF0YQIAAAAAAA==');
+  const bytes = Uint8Array.from(pcm, c => c.charCodeAt(0));
+  const probe = document.createElement('audio');
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+  const timeout = window.setTimeout(release, 3000);
+  function release() {
+    if (!probe.hasAttribute('src')) return;
+    window.clearTimeout(timeout);
+    probe.oncanplay = probe.onerror = null;
+    probe.removeAttribute('src');
+    probe.load();
+    URL.revokeObjectURL(url);
+  }
+  probe.muted = true;
+  probe.preload = 'auto';
+  probe.oncanplay = probe.onerror = release;
+  probe.src = url;
+  return release;
+}
 
 function useHoldingHost(enabled: boolean) {
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -40,6 +63,7 @@ export function MediaPlayer({ config, command, visible, template, report }: Play
   const host = useHoldingHost(visible && template === 'holding');
   const attach = useCallback((node: HTMLDivElement | null) => engine.current?.attach(node), []);
 
+  useEffect(prepareAudio, []);
   useLayoutEffect(() => { callback.current = report; }, [report]);
   useLayoutEffect(() => {
     const player = new MediaEngine(config, status => callback.current(status), command?.id);

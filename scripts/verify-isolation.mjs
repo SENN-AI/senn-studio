@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process'
 import { verifyStaging, verifySyncedOutput } from './verify-staging.mjs'
 import { verifyRecovery } from './verify-recovery.mjs'
-import { assertWideBanner, pickAppearance } from './verify-windows.mjs'
+import { assertWideBanner, pickAppearance, reopenMain, waitForRenderers } from './verify-windows.mjs'
 import { verifyOperator } from './verify-operator.mjs'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { fixture, seed, launch, until } from './desktop-harness.mjs'
+import { fixture, seed, until } from './desktop-harness.mjs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import assert from 'node:assert/strict'
@@ -45,47 +45,101 @@ async function migrateImages({ w, log }) {
   await log('mapIsolation', { live: true, previous: true })
 }
 
-async function uploadDuringClose({ app, w, log }, root) {
+function closeMain(app) {
+  return app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((win) => win.webContents.getURL().endsWith('/studio'))
+      .close(),
+  )
+}
+
+async function uploadDuringClose(a, root) {
+  const { app, w, log, call, monitor } = a
   const select = (name) => w.getByRole('button', { name, exact: true }).first().click()
   await select('素材')
   await select('音视频')
   const handle = w.locator('.cspl-media-handle[draggable=true]').first()
   await handle.waitFor()
   assert.equal(await handle.evaluate((el) => getComputedStyle(el).cursor), 'grab')
-  const session = await w.context().newCDPSession(w)
-  await session.send('Network.enable')
-  await session.send('Network.emulateNetworkConditions', {
-    offline: false,
-    latency: 2,
-    downloadThroughput: -1,
-    uploadThroughput: 128000,
-  })
+  // A slow runner can finish both throttled uploads while dismissing the exit
+  // dialog. Hold the first real request across both closes, then let both save.
+  const release = Promise.withResolvers()
+  let held, uploading, clock
+  const holdUpload = route => {
+    held = release.promise.then(() => route.continue())
+    return held
+  }
+  const folder = (await w.evaluate(() => window.director.command('info'))).root
+  const savedTracks = async () => {
+    const state = JSON.parse(await readFile(path.join(folder, 'data/state.json'), 'utf8'))
+    return state.studio.book.events[0].profile.media.playlists.pause.length
+  }
+  await w.route('**/api/assets', holdUpload, { times: 1 })
   try {
     await w
       .getByLabel('上传暂停', { exact: true })
       .setInputFiles([path.join(root, 'data/assets/pause.wav'), path.join(root, 'data/assets/victory.wav')])
     await w.getByText('上传暂停 1/2').waitFor()
+    await until(() => !!held, '首个音频上传请求在途')
     await select('直播台')
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()
-        .find((win) => win.webContents.getURL().endsWith('/studio'))
-        .close(),
-    )
+    await closeMain(app)
+    const blocked = w.getByRole('alertdialog')
+    await blocked.getByText('暂未退出').waitFor()
+    await blocked.getByRole('button', { name: '知道了' }).click()
+    clock = await call('clock', { action: 'start', seconds: 120 })
+    await closeMain(app)
     await sleep(1900)
     assert(!w.isClosed(), '上传期间休眠销毁了窗口')
-    const folder = (await w.evaluate(() => window.director.command('info'))).root
-    await until(
-      async () => {
-        const next = JSON.parse(await readFile(path.join(folder, 'data/state.json'), 'utf8'))
-        return next.studio.book.events[0].profile.media.playlists.pause.length === 3
-      },
-      '隐藏窗口后完整上传并保存两首曲目',
-      18000,
-    )
-    await log('uploadDuringClose', { uploaded: 2, saved: true })
+    uploading = await a.metrics()
+    assert(uploading.memory.some((entry) => entry.role === 'main'))
+    assert.equal(await savedTracks(), 1, '上传完成前不能写入新曲目')
   } finally {
-    await session.detach().catch(() => {})
+    release.resolve()
+    await held
+    await w.unroute('**/api/assets', holdUpload)
   }
+  await until(async () => (await savedTracks()) === 3, '隐藏窗口后完整上传并保存两首曲目', 18000)
+  await until(() => w.isClosed(), '后台上传保存完成后释放主台渲染进程')
+  const released = await waitForRenderers(a, [])
+  await reopenMain(a)
+  const resumed = (await monitor()).clock
+  assert.equal(resumed.status, 'running')
+  assert.equal(resumed.endsAt, clock.endsAt)
+  assert.equal((await call('studio')).studio.book.events[0].profile.media.playlists.pause.length, 3)
+  await log('uploadDuringClose', { uploaded: 2, saved: true, uploading, released })
+}
+
+async function mediaSleep(a, root) {
+  const { app, w, log, call } = a
+  await w.getByRole('button', { name: '素材', exact: true }).click()
+  await w.getByRole('button', { name: '音视频', exact: true }).click()
+  const victory = (page) => page.getByRole('group', { name: '媒体分类' }).getByRole('button', { name: /胜局/ })
+  await victory(w).click()
+  const search = w.getByLabel('搜索素材')
+  await search.fill('victory')
+  await closeMain(app)
+  await sleep(1900)
+  assert(!w.isClosed(), '不应清空素材搜索')
+  assert(await reopenMain(a, '.cspl-media-panel') === w)
+  assert.equal(await search.inputValue(), 'victory')
+  await search.fill('')
+  const input = w.getByLabel('上传胜局', { exact: true })
+  await input.setInputFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.from('test') })
+  const error = w.locator('.cspl-media-message').filter({ hasText: '格式不支持' })
+  await error.waitFor()
+  await closeMain(app)
+  await sleep(1900)
+  assert(!w.isClosed(), '上传错误应留在原窗')
+  assert(await reopenMain(a, '.cspl-media-panel') === w)
+  await error.waitFor()
+  await input.setInputFiles(path.join(root, 'data/assets/victory.wav'))
+  await closeMain(app)
+  await until(() => w.isClosed(), '上传成功后直接从素材页收起应释放主台')
+  await waitForRenderers(a, [])
+  const restored = await reopenMain(a, '.cspl-media-panel')
+  assert.equal(await victory(restored).getAttribute('aria-pressed'), 'true')
+  assert.equal((await call('studio')).studio.book.events[0].profile.media.playlists.victory.length, 2)
+  await log('mediaSleep', { search: true, error: true, released: true, channel: 'victory' })
 }
 
 async function serviceFailure({ app, w, call, log, errors }) {
@@ -160,7 +214,7 @@ async function rejectBrokenMigration(port) {
   }
 }
 
-async function reviewedChanges(port, exe) {
+async function reviewedChanges(startScenario) {
   const root = await fixture()
   await seed(root)
   const file = path.join(root, 'data/state.json')
@@ -168,7 +222,7 @@ async function reviewedChanges(port, exe) {
   old.previousLive = { ...old.live, template: 'today', revision: 1 }
   delete old.previousLive.todayMatches
   await writeFile(file, JSON.stringify(old))
-  const a = await launch(root, port, exe)
+  const a = await startScenario('reviewed-changes', root)
   const { w, action, raw, call, monitor, log } = a
   await a.run(async () => {
     const broken = await monitor()
@@ -248,12 +302,12 @@ async function reviewedChanges(port, exe) {
   })
 }
 
-export async function isolation(port, exe) {
-  await verifyOperator(port, exe)
-  await verifyRecovery(port, exe)
-  await verifySyncedOutput(port, exe)
-  await verifyStaging(port, exe)
-  await reviewedChanges(port, exe)
+export async function isolation(port, startScenario) {
+  await verifyOperator(startScenario)
+  await verifyRecovery(startScenario)
+  await verifySyncedOutput(startScenario)
+  await verifyStaging(startScenario)
+  await reviewedChanges(startScenario)
   await rejectBrokenMigration(port)
   const root = await fixture()
   await seed(root)
@@ -267,10 +321,10 @@ export async function isolation(port, exe) {
   old.previousLive.revision = 1
   old.previousLive.bp.maps[1].image = '/assets/old.png'
   await writeFile(file, JSON.stringify(old))
-  const a = await launch(root, port, exe)
+  const a = await startScenario('isolation', root)
   const errors = []
   await a.run(async () => {
-    for (const check of [migrateImages, switchKeys, uploadDuringClose, serviceFailure]) {
+    for (const check of [migrateImages, switchKeys, uploadDuringClose, mediaSleep, serviceFailure]) {
       try {
         await check(a, root)
       } catch (e) {

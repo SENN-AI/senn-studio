@@ -78,6 +78,90 @@ async function editDuringReload(app, page, other) {
   await field.waitFor({ state: 'detached' })
 }
 
+// Let the real server commit, then hold its first PUT response while both windows keep working.
+async function whileReplyPending(page, write, edit) {
+  const network = await page.context().newCDPSession(page)
+  let held
+  const forwards = []
+  network.on('Fetch.requestPaused', request => {
+    if (!held && request.request.method === 'PUT') held = request
+    else forwards.push(network.send('Fetch.continueRequest', { requestId: request.requestId }))
+  })
+  try {
+    await network.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/studio', requestStage: 'Response' }] })
+    await write()
+    await until(() => held, '等待本机保存回包')
+    assert.equal(held.responseStatusCode, 200)
+    await edit()
+  } finally {
+    if (held) await network.send('Fetch.continueRequest', { requestId: held.requestId })
+    await network.send('Fetch.disable')
+    await Promise.all(forwards)
+    await network.detach()
+  }
+}
+
+export async function delayedDrafts({ w, monitor, call, log }, editor) {
+  const stage = w.getByLabel('阶段', { exact: true })
+  const time = editor.getByLabel('时间', { exact: true })
+  const button = (page, name) => page.getByRole('button', { name, exact: true })
+  const current = async () => (await call('studio')).studio.book.events[0]
+  const read = async () => {
+    const event = await current()
+    return event.matches.find(m => m.id === event.currentId)
+  }
+  const before = await monitor()
+  const original = await read()
+  const count = (await current()).matches.length
+  await whileReplyPending(w, () => stage.fill('第一笔已落盘'), async () => {
+    await stage.fill('回包前继续输入')
+    await time.fill('16:11')
+    await until(async () => (await read()).time === '16:11', '另一窗口保存时间')
+    assert.equal((await read()).stage, '第一笔已落盘')
+    await w.locator('.save-label[data-saving=true]').waitFor()
+  })
+  await until(async () => (await read()).stage === '回包前继续输入', '后续输入独立落盘')
+  await w.locator('.save-label[data-saving=false]').waitFor()
+  assert.equal((await read()).time, '16:11')
+  const offline = route => route.request().method() === 'PUT' ? route.abort() : route.continue()
+  await w.route('**/api/studio', offline)
+  try {
+    await stage.fill('重试后保留')
+    await button(w, '重试保存').waitFor()
+    assert.equal(await stage.inputValue(), '重试后保留')
+    assert.equal((await read()).stage, '回包前继续输入')
+  } finally {
+    await w.unroute('**/api/studio', offline)
+  }
+  await button(w, '重试保存').click()
+  await until(async () => (await read()).stage === '重试后保留', '失败后重试保存')
+  await button(w, '导赛程').click()
+  const field = w.locator('.ss-split textarea')
+  await field.fill('2026-12-12 19:45 星火 vs 北辰 BO3')
+  await whileReplyPending(w, () => button(w, '合并 1 场').click(), async () => {
+    assert.equal((await current()).matches.length, count + 1)
+    await time.fill('16:12')
+    await until(async () => (await read()).time === '16:12', '导入回包前另一窗口保存')
+  })
+  await field.waitFor({ state: 'detached' })
+  assert.equal(await w.getByLabel('时间', { exact: true }).inputValue(), '19:45')
+  await until(async () => (await w.locator('#tab-' + original.id + ' time').textContent()) === '16:12', '导入保留另窗时间')
+  assert.equal((await current()).currentId, original.id)
+  await button(w, '撤销').click()
+  await until(async () => (await current()).matches.length === count, '单次撤销整批导入')
+  assert.equal((await read()).time, '16:12')
+  for (const expected of ['回包前继续输入', '第一笔已落盘', original.stage]) {
+    await button(w, '撤销').click()
+    await until(async () => (await read()).stage === expected, '按顺序撤销本窗编辑')
+  }
+  for (const expected of ['16:11', original.time]) {
+    await button(editor, '撤销').click()
+    await until(async () => (await read()).time === expected, '独立撤销编辑窗时间')
+  }
+  assert.deepEqual((await monitor()).live, before.live)
+  await log('delayed-drafts', { save: true, retry: true, import: true, undo: true, liveUnchanged: true })
+}
+
 export async function windows(a) {
   const { app, w, call, log } = a
   await w.getByRole('button', { name: '赛程', exact: true }).click()
@@ -87,6 +171,7 @@ export async function windows(a) {
   const stage = (page) => page.getByLabel('阶段', { exact: true })
   await stage(editor).waitFor()
   await stage(w).waitFor()
+  await delayedDrafts(a, editor)
   await editor.getByLabel('时间', { exact: true }).fill('16:02')
   await stage(w).fill('第一阶段')
   const read = async () => {
@@ -210,6 +295,149 @@ export async function shortcuts(a) {
   }
 }
 
+export async function verifyWindowFonts(a, editor, mini) {
+  const fonts = (page, selector) => page.locator(selector).first().evaluate(async element => {
+    await document.fonts.ready
+    return {
+      first: getComputedStyle(element).fontFamily.split(',')[0].replaceAll('"', ''),
+      loaded: [...document.fonts].filter(font => font.status === 'loaded').length,
+    }
+  })
+  const [desk, schedule, compact, preview] = await Promise.all([
+    fonts(a.w, '.director'), fonts(editor, '.ss-panel'), fonts(mini, '.mini'), fonts(a.w, '.preview-frame'),
+  ])
+  await a.log('window-fonts', { desk, schedule, compact, preview })
+  assert.equal(preview.first, 'Noto Sans SC Variable')
+  for (const ui of [desk, schedule, compact]) assert.notEqual(ui.first, preview.first, '控制窗口不应优先加载播出字体')
+}
+
+export async function waitForRenderers(a, roles) {
+  return until(async () => {
+    const sample = await a.metrics()
+    const tabs = sample.memory.filter((entry) => entry.type === 'Tab')
+    return tabs.length === roles.length && roles.every((role) => tabs.some((tab) => tab.role === role)) && sample
+  }, '等待控制台渲染进程变为 ' + (roles.join('、') || '零个'))
+}
+
+// Use the last, isolated holding fixture. Keep the normal desktop/tray samples independent of this stress case.
+export async function verifyLargeHistory(a) {
+  const { app, w, call, log } = a
+  const { studio, revision } = await call('studio')
+  const event = studio.book.events[0]
+  const match = event.matches.find(item => item.id === event.currentId)
+  for (let i = 0; i < 64; ++i)
+    event.matches.push({ ...match, id: 'history-' + i, stage: '分组 ' + i })
+  const count = 20
+  assert(JSON.stringify(studio).length * count * 2 > 2_000_000, '赛程不足以复现重复撤销快照超限')
+  await call('studio', { studio, revision }, 'PUT')
+  const stage = page => page.getByLabel('阶段', { exact: true })
+  const readStage = async () => {
+    const saved = (await call('studio')).studio.book.events[0]
+    return saved.matches.find(item => item.id === match.id).stage
+  }
+  async function openEditor() {
+    await w.getByRole('button', { name: '独立窗口' }).click()
+    const page = await until(() => app.windows().find(p => !p.isClosed() && p.url().includes('editor=1')), '大赛程编辑窗')
+    page.setDefaultTimeout(8000)
+    await stage(page).waitFor()
+    return page
+  }
+  await w.getByRole('button', { name: '赛程', exact: true }).click()
+  const editor = await openEditor()
+  for (let i = 0; i < count; i++) await stage(editor).fill('测试阶段 ' + i)
+  await until(async () => await readStage() === '测试阶段 ' + (count - 1), '大赛程保存')
+  const before = await waitForRenderers(a, ['main', 'editor'])
+  const win = await app.browserWindow(editor)
+  await win.evaluate(window => window.close())
+  await win.dispose()
+  await until(() => editor.isClosed(), '大赛程编辑窗应能休眠')
+  const after = await waitForRenderers(a, ['main'])
+  const resumed = await openEditor()
+  for (let i = count - 1; i >= 0; --i) {
+    assert.equal(await stage(resumed).inputValue(), '测试阶段 ' + i)
+    await resumed.getByRole('button', { name: '撤销', exact: true }).click()
+  }
+  await until(async () => await readStage() === match.stage, '重开后逐次撤销回原阶段')
+  await log('large-history', { count, before, after })
+}
+
+export async function reopenMain(a, ready = '.live-grid') {
+  const { app } = a
+  await app.evaluate(({ app }) => app.emit(process.platform === 'darwin' ? 'activate' : 'second-instance'))
+  const main = await until(() => app.windows().find((p) => !p.isClosed() && p.url().endsWith('/studio')), '从托盘重开主台')
+  main.setDefaultTimeout(8000)
+  await main.locator(ready).waitFor()
+  a.useWindow(main)
+  return main
+}
+
+// Hold a real command across the first sleep check. A completed request must not
+// strand a hidden renderer or close a window the operator has opened again.
+export async function verifyActionSleep(a) {
+  const { app, call, log, ack, action } = a
+  await action('matchup')
+  const before = await ack('action-sleep')
+  await a.w.getByRole('button', { name: 'PGM 对比', exact: true }).click()
+  for (const reopen of [true, false]) {
+    const page = a.w
+    const gate = Promise.withResolvers()
+    let held
+    const pause = route => {
+      held = gate.promise.then(() => route.continue())
+      return held
+    }
+    await page.route('**/api/clock', pause)
+    const timer = page.getByRole('button', { name: '计时', exact: true })
+    if (await timer.getAttribute('aria-pressed') !== 'true') await timer.click()
+    const start = page.getByRole('button', { name: '按分钟开始', exact: true })
+    try {
+      await start.click()
+      await until(() => !!held, '计时请求在途')
+      await page.evaluate(() => window.director.command('background'))
+      await sleep(1800)
+      assert(!page.isClosed(), '计时请求完成前须保留窗口')
+      if (reopen) assert.equal(await reopenMain(a), page)
+    } finally {
+      gate.resolve()
+      await held
+      await page.unroute('**/api/clock', pause)
+    }
+    if (reopen) {
+      await until(async () => (await call('monitor')).clock.status === 'running', '计时已启动')
+      await sleep(1700)
+      assert(!page.isClosed(), '任务结束不能关闭重开的控制窗口')
+    } else {
+      await until(() => page.isClosed(), '计时完成后释放隐藏主台', 4500)
+      const released = await waitForRenderers(a, [])
+      const resumed = await reopenMain(a)
+      assert.equal(await resumed.getByRole('button', { name: '计时', exact: true }).getAttribute('aria-pressed'), 'true')
+      assert.equal(await resumed.locator('.screens.compare > .screen').count(), 2)
+      const after = await ack('action-reopen')
+      assert.equal(after.clock.status, 'running')
+      assert.equal(after.clock.configuredSeconds, 600)
+      assert.deepEqual(after.live, before.live)
+      assert.equal(app.windows().length, 1)
+      await log('action-sleep', { released, reopened: true, timer: true, liveUnchanged: true })
+    }
+  }
+  const pending = a.w
+  const field = pending.getByLabel('自定义分钟', { exact: true })
+  await field.fill('17')
+  await a.w.evaluate(() => window.director.command('background'))
+  await sleep(1800)
+  assert.equal(await reopenMain(a), pending)
+  assert.equal(await field.inputValue(), '17', '自定义计时输入不能丢失')
+  await field.fill('10')
+  await a.w.getByRole('button', { name: '混音', exact: true }).click()
+  await a.w.evaluate(() => window.director.command('background'))
+  await waitForRenderers(a, [])
+  const mixer = await reopenMain(a)
+  assert.equal(await mixer.getByRole('button', { name: '混音', exact: true }).getAttribute('aria-pressed'), 'true')
+  await mixer.getByRole('button', { name: '单屏', exact: true }).click()
+  await mixer.getByRole('button', { name: '现场', exact: true }).click()
+  await action('emergency')
+}
+
 export async function tray(a) {
   const { app, log, metrics, ack, call, monitor, action } = a
   const draft = (await call('studio')).studio
@@ -230,12 +458,9 @@ export async function tray(a) {
     windows: await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
   })
   await until(() => app.windows().length === 0, '没有临时输入时释放全部控制窗口')
-  await app.evaluate(({ app }) => app.emit(process.platform === 'darwin' ? 'activate' : 'second-instance'))
-  const main = await until(() => app.windows().find((p) => p.url().endsWith('/studio')), '从托盘重开主台')
-  main.setDefaultTimeout(8000)
-  await main.locator('.live-grid').waitFor()
+  await waitForRenderers(a, [])
+  const main = await reopenMain(a)
   assert.equal(await main.locator('.director').getAttribute('data-appearance'), 'light')
-  a.useWindow(main)
   const after = await ack('tray-reopen')
   assert.deepEqual(after.live, before.live)
   assert.equal(after.clock.endsAt, before.clock.endsAt)

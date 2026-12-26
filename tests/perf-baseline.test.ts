@@ -3,6 +3,16 @@ import { PERF_THRESHOLDS, evaluatePerfMetrics, extractPerfSamples } from '../scr
 
 type PerfStatus = 'pass' | 'warn' | 'fail' | 'skipped'
 
+it('同一信号的心跳不重复计时，轮末已经推进的信号单独计入', () => {
+  const rows = [
+    { type: 'output', data: { signal: 1, delay: 15 } },
+    { type: 'soak', data: { signal: 1, delay: 15 } },
+    { type: 'output', data: { signal: 2, delay: 22 } },
+    { type: 'soak', data: { signal: 3, delay: 31 } },
+  ]
+  expect(extractPerfSamples(rows).receiptMs).toEqual([15, 22, 31])
+})
+
 type PerfMetricResult = {
   key: string
   label: string
@@ -18,7 +28,7 @@ type PerfMetricResult = {
 }
 
 type PerfReport = {
-  status: 'pass' | 'warn' | 'fail'
+  status: PerfStatus
   metrics: PerfMetricResult[]
   warnings: PerfMetricResult[]
   failures: PerfMetricResult[]
@@ -200,9 +210,9 @@ describe('性能基线评估 evaluatePerfMetrics', () => {
     expect(metric(failure.report, key)).toMatchObject({ status: 'fail', measured: value, hardLimit: value - 1 })
   })
 
-  it('空样本返回 pass，并把所有指标标记为 skipped', () => {
+  it('全空时明确报告未采集，不输出通过结论', () => {
     const report = evaluate({})
-    expect(report.status).toBe('pass')
+    expect(report.status).toBe('skipped')
     expect(report.metrics).toHaveLength(6)
     for (const item of report.metrics) {
       expect(item.status).toBe('skipped')
@@ -212,12 +222,13 @@ describe('性能基线评估 evaluatePerfMetrics', () => {
     }
     expect(report.skipped).toHaveLength(6)
     expect(report.summary).toContain('[SKIP] 启动至可操作（冷启动）：未采集到有效样本｜目标 ≤ 3000 ms｜硬上限 ≤ 15000 ms')
-    expect(report.summary).toContain('结论：PASS（无可用性能样本，跳过基线评估；6 项未采集）')
+    expect(report.summary).toContain('结论：SKIP（无可用性能样本，6 项未采集）')
+    expect(report.summary).not.toContain('PASS')
   })
 
   it('缺失字段、空数组与非法样本被稳健忽略，不影响有效指标', () => {
-    expect(evaluate().status).toBe('pass')
-    expect(evaluate(null).status).toBe('pass')
+    expect(evaluate().status).toBe('skipped')
+    expect(evaluate(null).status).toBe('skipped')
     const report = evaluate({
       startupMs: [1800, Number.NaN, Number.POSITIVE_INFINITY, null, '2000', -5],
       receiptMs: null,
@@ -260,6 +271,12 @@ describe('性能基线评估 evaluatePerfMetrics', () => {
 })
 
 describe('从现有 E2E 证据日志提取性能样本', () => {
+  it('首个确认框开启延迟与包含二次确认的完整上屏耗时分开采集', () => {
+    const samples = extract([{ type: 'interaction', data: { ms: 5100, clicks: 2, feedbackMs: 67 } }])
+    expect(samples.feedbackMs).toEqual([67])
+    expect(extract([{ type: 'interaction', data: { ms: 5100, feedbackMs: null } }]).feedbackMs).toEqual([])
+  })
+
   it('映射启动、操作反馈、输出回执、常驻/托盘内存与空闲 CPU 样本', () => {
     const samples = extract([
       { type: 'startup', data: { ms: 2100, package: false, port: 1 } },

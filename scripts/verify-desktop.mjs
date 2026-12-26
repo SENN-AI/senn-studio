@@ -2,9 +2,12 @@ import { createBpImportExample } from '../src/shared/bp-import.ts'
 import { eventMaps } from '../src/season/model.ts'
 import { seedHolding, verifyHoldingArt } from './verify-holding-art.mjs'
 import { isolation } from './verify-isolation.mjs'
-import { windows, shortcuts, tray } from './verify-windows.mjs'
+import { windows, shortcuts, tray, verifyActionSleep, verifyLargeHistory, verifyWindowFonts } from './verify-windows.mjs'
+import { verifyExportSleep } from './verify-export-sleep.mjs'
 import { interlocks, damagedSecret, cueDuringSave } from './verify-interlocks.mjs'
 import { runAcceptance } from './desktop-lifecycle.mjs'
+import { checkReceipt, observeOutput } from './output-receipt.mjs'
+import { desktopSamples, readDesktopEvidence } from './desktop-evidence.mjs'
 import { fixture, freePort, seed, launch, startDesktop, until } from './desktop-harness.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises'
@@ -12,9 +15,13 @@ import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import electron from 'electron'
-import { PERF_THRESHOLDS, evaluatePerfMetrics, extractPerfSamples, formatPerfNumber } from './perf-baseline.mjs'
+import { sha256 } from './verify-installer.mjs'
+import {
+  PERF_THRESHOLDS, SOAK_DURATION_MS, SOAK_INTERVAL_MS,
+  evaluatePerfMetrics, extractPerfSamples, formatPerfNumber, parseEvidenceRows,
+} from './perf-baseline.mjs'
 
 export { PERF_THRESHOLDS, evaluatePerfMetrics, extractPerfSamples }
 
@@ -23,30 +30,12 @@ let exe = ''
 let root = ''
 let obsPort = 0
 let port = 0
-const evidenceRoots = []
+const evidenceRoots = new Map()
 
-async function readEvidenceRows(folders) {
-  const rows = []
-  for (const folder of folders) {
-    let content
-    try {
-      content = await readFile(path.join(folder, 'evidence.jsonl'), 'utf8')
-    } catch (error) {
-      if (error && error.code === 'ENOENT') continue
-      throw error
-    }
-    for (const line of content.split('\n')) {
-      const trimmed = line.trim()
-      if (!trimmed) continue
-      try {
-        const row = JSON.parse(trimmed)
-        if (row && typeof row === 'object') rows.push(row)
-      } catch {
-        // 忽略损坏的单行日志，避免一条坏记录阻断基线汇总。
-      }
-    }
-  }
-  return rows
+function startScenario(name, folder) {
+  if (evidenceRoots.has(name)) throw Error('重复登记桌面场景 ' + name)
+  evidenceRoots.set(name, folder)
+  return launch(folder, port, exe)
 }
 
 function perfEvidenceRow(report) {
@@ -57,17 +46,26 @@ function perfEvidenceRow(report) {
   }
 }
 
-async function reportPerfBaseline(folders) {
-  const samples = extractPerfSamples(await readEvidenceRows(folders))
+async function reportPerfBaseline(build) {
+  const kind = soak ? 'soak' : process.argv.includes('--integration') ? 'integration' : 'desktop'
+  const reportRoot = soak ? root : await fixture()
+  const file = path.join(reportRoot, 'evidence.jsonl')
+  let samples
+  if (soak) {
+    samples = extractPerfSamples(parseEvidenceRows(await readFile(file, 'utf8'), file))
+  } else {
+    const records = await readDesktopEvidence(evidenceRoots)
+    // The portable evidence file contains each source row once, separate from the working libraries.
+    await writeFile(file, records.map(row => JSON.stringify(row) + '\n').join(''))
+    samples = desktopSamples(records, kind)
+  }
   let report
   try {
     report = evaluatePerfMetrics(samples, PERF_THRESHOLDS)
   } catch (error) {
     if (error && error.report) {
       console.error(error.report.summary)
-      await appendFile(path.join(root, 'evidence.jsonl'), JSON.stringify(perfEvidenceRow(error.report)) + '\n').catch(
-        () => {},
-      )
+      await appendFile(file, JSON.stringify(perfEvidenceRow(error.report)) + '\n')
     }
     throw error
   }
@@ -89,8 +87,10 @@ async function reportPerfBaseline(folders) {
     console.warn('[WARN] 性能基线超过发布目标（软告警，不拦截 CI）：' + detail)
   }
   console.log(report.summary)
-  await appendFile(path.join(root, 'evidence.jsonl'), JSON.stringify(perfEvidenceRow(report)) + '\n')
-  return report
+  const row = perfEvidenceRow(report)
+  Object.assign(row.data, { kind, platform: process.platform, arch: process.arch, ...build, samples })
+  await appendFile(file, JSON.stringify(row) + '\n')
+  return reportRoot
 }
 
 const png = async (file, root) => {
@@ -524,17 +524,37 @@ async function pasteSchedule(a) {
   const page = await openOutput()
   await checkLayouts(true)
   await switchTools(a)
+  const publish = w.locator('.publish .primary')
+  // The first visible confirmation is feedback. The second click and output receipt belong to the full operation.
+  await publish.evaluate(button => {
+    button.addEventListener('click', event => {
+      const measure = () => {
+        const dialog = document.querySelector('dialog[open][role=alertdialog]:not([inert]) .decision')
+        if (dialog?.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+          performance.measure('publish-confirmation', { start: event.timeStamp })
+        else requestAnimationFrame(measure)
+      }
+      requestAnimationFrame(measure)
+    }, { once: true, capture: true })
+  })
   const start = performance.now()
-  await w.locator('.publish .primary').click()
+  await publish.click()
+  await w.waitForFunction(() => performance.getEntriesByName('publish-confirmation').length > 0,
+    undefined, { timeout: PERF_THRESHOLDS.feedbackMs.fail })
   await w.getByRole('button', { name: '确认继续' }).click()
   await until(async () => (await monitor()).live.visible, '对阵上屏')
   await ack('UI matchup')
   await page.getByText('星火', { exact: true }).first().waitFor({ timeout: 5000 })
+  const ms = Math.round(performance.now() - start)
+  const feedbackMs = await w.evaluate(() => performance.getEntriesByName('publish-confirmation').at(-1)?.duration)
+  assert(Number.isFinite(feedbackMs) && feedbackMs >= 0, '未采集到首次上屏确认反馈')
   await log('interaction', {
-    ms: Math.round(performance.now() - start),
+    ms,
+    feedbackMs,
     clicks: 2,
     withMaterialConfirmation: true,
   })
+  assert(ms <= PERF_THRESHOLDS.feedbackMs.fail, '包含素材确认的完整上屏超过硬上限')
   const onAir = await monitor()
   await button('计时').click()
   for (const id of ['dark', 'light']) {
@@ -794,6 +814,7 @@ async function integration(a) {
   assert(titles.some(title => title.startsWith('SENN Studio · 独立窗口 · ')))
   await log('studio-brand', { titles, themes: ['dark', 'light'] })
   await w.getByRole('button', { name: '直播台', exact: true }).click()
+  await verifyWindowFonts(a, editor, mini)
   const settings = JSON.parse(await readFile(path.join(root + '.profile', 'machine.json'), 'utf8'))
   assert.equal(settings.appearance, 'light')
   const pin = mini.getByRole('button', { name: '已置顶', exact: true })
@@ -825,9 +846,28 @@ async function integration(a) {
   await log('desktop', await a.metrics())
   await tray(a)
   await assertWindowsMuted(app, '托盘重开后')
+  await verifyExportSleep(a)
+  await assertWindowsMuted(app, '长导出休眠重开后')
+  await verifyActionSleep(a)
+  await assertWindowsMuted(app, '后台计时休眠重开后')
+  await action('opening')
+  const good = await ack('opening')
+  await page.evaluate(() => {
+    const broken = document.createElement('img')
+    broken.src = '/assets/missing-late-receipt.png'
+    document.body.append(broken)
+  })
+  const late = await until(async () => {
+    const m = await monitor()
+    if (m.receipt?.error === '有图片加载失败') return m
+  }, '上屏后才出现的图片错误')
+  assert.equal(late.signal, good.signal)
+  const row = await log('late-image-fault', { minutes: 1, ...observeOutput('opening', late) })
+  assert.throws(() => checkReceipt(row, 1), /分钟末.*画面报错/)
+  await action('emergency')
 }
 async function endurance(a) {
-  const { w, log, action, ack, monitor, metrics } = a
+  const { w, log, action, readOutput, monitor, metrics } = a
   if (obsPort) await until(async () => (await monitor()).connected === 1, '等待隔离 OBS', 150000)
   else await a.openOutput()
   await metrics()
@@ -838,20 +878,20 @@ async function endurance(a) {
   do {
     const name = ['matchup', 'opening', 'bp', 'game', 'break', 'ending', 'emergency'][i % 7]
     await action(name)
-    await ack(name)
+    const { row } = await readOutput(name, i + 1)
     if (i === 0) await snapshot(a.app, w, 'soak-' + i)
-    await sleep(60000)
-    const m = await monitor()
-    assert(m.connected === 1 && m.receipt?.signal === m.signal && Date.now() - m.receipt.at < 5000)
+    await sleep(SOAK_INTERVAL_MS)
+    i++
+    const memory = await metrics()
+    const sample = observeOutput(name, await monitor())
+    checkReceipt(await log('soak', { minutes: i, ...sample, ...memory }), i, row)
     assert.deepEqual(a.errors, [])
-    await log('soak', { minutes: ++i, fps: m.receipt.fps, ...(await metrics()) })
-  } while (performance.now() - start < 8 * 3600000)
+  } while (performance.now() - start < SOAK_DURATION_MS)
   await action('emergency')
   await log('endurance-complete', { elapsed: performance.now() - start })
 }
-async function run(test) {
-  if (!evidenceRoots.includes(root)) evidenceRoots.push(root)
-  const a = await launch(root, port, exe)
+async function run(name, test) {
+  const a = await startScenario(name, root)
   await a.run(async () => {
     try {
       await test(a)
@@ -874,6 +914,11 @@ async function run(test) {
 async function main() {
   soak = process.argv.includes('--soak')
   exe = process.env.CSPL_TEST_EXECUTABLE ? path.resolve(process.env.CSPL_TEST_EXECUTABLE) : ''
+  const asar = exe && path.join(path.dirname(exe), 'resources/app.asar')
+  const build = exe ? {
+    commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim(),
+    asarSha256: sha256(asar),
+  } : null
   root = await fixture()
   console.log('evidence', root)
   obsPort = soak ? Number(process.env.CSPL_TEST_OBS_PORT) : 0
@@ -881,27 +926,31 @@ async function main() {
   await runAcceptance(async () => {
     if (!soak && !process.argv.includes('--integration')) {
       await verifyStartupFailure()
-      await run(pasteSchedule)
+      await run('schedule', pasteSchedule)
     }
     if (!soak) {
-      await isolation(port, exe)
+      await isolation(port, startScenario)
       const fresh = await fixture()
       const previous = root
       root = fresh
       console.log('evidence', root)
       await seed(fresh)
       await damagedSecret(fresh)
-      await run(integration)
+      await run('integration', integration)
       root = await fixture()
       await seedHolding(root)
-      await run(a => verifyHoldingArt(a, root))
+      await run('holding', async a => {
+        await verifyHoldingArt(a, root)
+        await verifyLargeHistory(a)
+      })
       if (!process.argv.includes('--integration')) await readFile(path.join(previous, 'data/state.json'))
     } else {
       await seed(root)
-      await run(endurance)
+      await run('soak', endurance)
     }
-    await reportPerfBaseline(evidenceRoots)
-    console.log(JSON.stringify({ ok: true, soak, root }))
+    if (build) assert.equal(sha256(asar), build.asarSha256, '验收期间 app.asar 已变更')
+    const reportRoot = await reportPerfBaseline(build)
+    console.log(JSON.stringify({ ok: true, soak, root: reportRoot }))
   })
 }
 

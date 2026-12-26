@@ -1,8 +1,11 @@
 import { createRoot } from 'react-dom/client'
-import { useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { io } from 'socket.io-client'
-import { GraphicRenderer } from '../main'
+import { GraphicRenderer, holdingSource } from '../main'
+import storm from './holding-storm.png'
+import ink from './holding-ink.png'
+import foreground from './holding-foreground.png'
 import { MediaPlayer } from '../media/MediaPlayer'
 import type { MediaConfig, MediaCommand } from '../media/model'
 import type { Live } from './model'
@@ -35,6 +38,24 @@ window.addEventListener(
 function Program() {
   const [air, setAir] = useState<Air>()
   const [command, send] = useState<MediaCommand | null>(null)
+  const prepared = useRef(false)
+  const canPrepare = air?.live.visible && air.live.brand && !air.live.brand.custom &&
+    air.live.template !== 'holding' && air.live.template !== 'bp'
+  useEffect(() => {
+    if (!canPrepare || prepared.current || !window.requestIdleCallback) return
+    const idle = window.requestIdleCallback(() => {
+      prepared.current = true
+      // Only prepare shipped art. Release references after decode so the browser
+      // can evict the bitmaps under pressure. A live cut never waits on this task.
+      for (const url of [holdingSource, storm, ink, foreground]) {
+        const image = new Image()
+        if (url !== holdingSource) image.crossOrigin = 'anonymous'
+        image.src = url
+        void image.decode().catch(() => console.warn('中场背景预解码失败，上屏时重新加载', url))
+      }
+    })
+    return () => window.cancelIdleCallback(idle)
+  }, [canPrepare])
   useLayoutEffect(() => {
     let revision = -1
     socket.on('disconnect', () =>
@@ -67,11 +88,15 @@ function Program() {
       clearInterval(timer)
     }
   }, [air, command])
+  // A following media command must not rebuild the same 1080p graphic.
+  const graphic = useMemo(() => air && (
+    <GraphicRenderer data={{ ...air.live, holdingCountdown: air.clock }} visible={air.live.visible} />
+  ), [air])
   if (!air) return null
-  const { live, clock, config } = air
+  const { live, config } = air
   return (
     <>
-      <GraphicRenderer data={{ ...live, holdingCountdown: clock }} visible={live.visible} />
+      {graphic}
       <MediaPlayer
         config={config}
         command={command}

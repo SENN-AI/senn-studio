@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { fixture, seed, launch, until } from './desktop-harness.mjs'
+import { fixture, seed, until } from './desktop-harness.mjs'
 
 async function openDetails(page, selector) {
   const details = page.locator(selector)
@@ -80,10 +80,10 @@ async function removedEvent({ w, call, monitor }, save, click, other) {
   assert(!(await monitor()).live.visible)
 }
 
-export async function verifyRecovery(port, exe) {
+export async function verifyRecovery(startScenario) {
   const root = await fixture()
   await seed(root)
-  const a = await launch(root, port, exe)
+  const a = await startScenario('recovery', root)
   const { w, action, call, raw, monitor, log } = a
   const click = (name) => w.getByRole('button', { name, exact: true }).click()
   const save = ({ revision, studio }) => call('studio', { revision, studio }, 'PUT')

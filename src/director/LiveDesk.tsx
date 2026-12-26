@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import {
   ChevronRight,
   Clapperboard,
@@ -38,6 +38,7 @@ import { listActions } from '../broadcast'
 import { type Control, desktop } from './control'
 import { captions, profile, scene, scenes, matchProfile, outputLabel, differentOutput, immediateStop, validateScene, type Snapshot, type Profile } from './model'
 import { OnboardingBar } from './OnboardingBar'
+import type { DeskView } from './window-session'
 
 type Props = { s: Snapshot; c: Control }
 const pinIcons: Record<string, LucideIcon> = {
@@ -257,7 +258,11 @@ export function LiveDesk({
   selected,
   select,
   patch,
+  view,
+  setView,
 }: Props & {
+  view: DeskView
+  setView: Dispatch<SetStateAction<DeskView>>
   manage: (mode: 'bp' | 'schedule' | 'manage') => void
   mixer: MediaPanelProps
   warning: ReactNode
@@ -265,9 +270,9 @@ export function LiveDesk({
   select: (value: string) => void
   patch: (value: Partial<Profile>) => void
 }) {
-  const [tool, setTool] = useState('现场')
+  const { tool, compare } = view
+  const setTool = (tool: DeskView['tool']) => setView(previous => ({ ...previous, tool }))
   const [exporting, setExporting] = useState('')
-  const [compare, toggle] = useState(false)
   const [visible, setVisible] = useState(!document.hidden)
   useEffect(() => {
     const event = () => setVisible(!document.hidden)
@@ -289,7 +294,11 @@ export function LiveDesk({
   const issue = active && bpProblem(active, event, studio.library)
   const prereq = !empty && selected === 'bp' && !!issue
   const comparing = !empty && compare && onair.revision > 0
-  const draft = scene(studio, s.draft, empty ? 'opening' : selected)
+  const draft = useMemo(() => scene(studio, s.draft, empty ? 'opening' : selected), [studio, s.draft, empty, selected])
+  const previewFrame = useMemo(() => <PreviewFrame data={{ ...draft, holdingCountdown: clock }} />, [draft, clock])
+  const outputFrame = useMemo(() =>
+    comparing && <PreviewFrame data={{ ...onair, visible: true, holdingCountdown: c.monitor?.clock }} />,
+    [comparing, onair, c.monitor?.clock])
   const outputTitle = outputLabel(onair)
   const differs = differentOutput(onair, draft)
   function displayOutput(action: 'show' | 'replay') {
@@ -392,7 +401,7 @@ export function LiveDesk({
   return (
     <div
       className="live-grid"
-      data-keep-awake={!!exporting || compare || tool !== '现场'}
+      data-keep-awake={!!exporting || tool === '改本场'}
     >
       <OnboardingBar s={s} c={c} onAddMatch={temporaryMatch} onImportSchedule={() => manage('schedule')} />
       <aside className="op-pane" aria-label="现场操作">
@@ -443,7 +452,7 @@ export function LiveDesk({
             </header>
 
             <div className="desk-switch" role="group" aria-label="直播台工具">
-              {['现场', '计时', '混音'].map((name) => (
+              {(['现场', '计时', '混音'] as const).map((name) => (
                 <button
                   key={name}
                   aria-label={name}
@@ -571,7 +580,7 @@ export function LiveDesk({
                 ))}
               </div>
               {onair.revision > 0 && (
-                <button aria-pressed={compare} onClick={() => toggle(!compare)}>
+                <button aria-pressed={compare} onClick={() => setView(previous => ({ ...previous, compare: !previous.compare }))}>
                   <Expand />
                   {compare ? '单屏' : 'PGM 对比'}
                 </button>
@@ -585,14 +594,12 @@ export function LiveDesk({
             {!empty && (needMatch || prereq) ? (
               <div className="no-bp">{problem}</div>
             ) : (
-              visible && <PreviewFrame data={{ ...draft, holdingCountdown: clock }} />
+              visible && previewFrame
             )}
           </div>
           {comparing && (
             <div className="screen" title="当前输出版本">
-              {visible && (
-                <PreviewFrame data={{ ...onair, visible: true, holdingCountdown: c.monitor?.clock }} />
-              )}
+              {visible && outputFrame}
               <span>{onair.visible ? '在播' : '隐藏'} · {previewLabels[outputScene]}</span>
             </div>
           )}

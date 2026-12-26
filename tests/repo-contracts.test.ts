@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import {
   auditMarkdownLinks,
   auditMarkdownNpmScripts,
+  auditMarkdownSennCommands,
   auditPrivateTrackedFiles,
   auditReadmeVersion,
 } from '../scripts/check-repo-contracts.mjs'
@@ -12,6 +14,18 @@ function existsIn(files: string[]) {
 }
 
 describe('契约 1：私有资料与密钥不入 Git', () => {
+  it('本机配置、证书、录制和验收文件在暂存前即默认忽略，公开 WebM 素材可加入 Git', () => {
+    const files = [
+      'profile/machine.json', 'profile/remote-identity.json', 'run/evidence.jsonl', 'run/release-evidence.json',
+      'run/nsis-evidence.json', 'recordings/match.webm', 'local/game.mp4', 'local/game.mkv', 'remote/key.pem', 'local/tls.key',
+      'local/client.p12', 'local/client.pfx',
+    ]
+    const ignored = execFileSync('git', ['check-ignore', '--no-index', '-z', '--stdin'], {
+      input: [...files, 'tests/fixtures/holding.webm', '.env.example'].join('\0') + '\0', encoding: 'utf8',
+    })
+    expect(ignored.split('\0').filter(Boolean)).toEqual(files)
+  })
+
   it.each([
     ['data/state.json', 'data/'],
     ['exports/result.png', 'exports/'],
@@ -27,11 +41,18 @@ describe('契约 1：私有资料与密钥不入 Git', () => {
     ['certs/client.pfx', '.pfx'],
     ['recordings/final.mp4', '.mp4'],
     ['recordings/final.mkv', '.mkv'],
+    ['machine.json', 'machine.json'],
+    ['local\\profile\\REMOTE-IDENTITY.JSON', 'remote-identity.json'],
+    ['local/evidence.jsonl', 'evidence.jsonl'],
+    ['local/release-evidence.json', 'release-evidence.json'],
+    ['local/nsis-evidence.json', 'nsis-evidence.json'],
+    ['matches/Recordings/final.webm', 'recordings/'],
+    ['.trash/archive.md', '.trash/'],
   ])('拦截被追踪的 %s', (file, hint) => {
     const result = auditPrivateTrackedFiles(['src/main.ts', file])
     expect(result.ok).toBe(false)
     expect(result.errors).toHaveLength(1)
-    expect(result.errors[0]).toContain(file)
+    expect(result.errors[0]).toContain(file.replaceAll('\\', '/'))
     expect(result.errors[0]).toContain(hint)
   })
 
@@ -57,6 +78,8 @@ describe('契约 1：私有资料与密钥不入 Git', () => {
       'provision/README.md',
       '.env.example',
       'config/.env.example',
+      'tests/fixtures/holding.webm',
+      'docs/machine.json.example',
       'package.json',
     ])
     expect(result).toEqual({ ok: true, errors: [] })
@@ -98,8 +121,34 @@ describe('契约 2：Markdown 内部相对链接有效', () => {
       '![许可](LICENSE)',
       '[`代码`](src/director/appearance.css)',
     ].join('\n')
-    const result = auditMarkdownLinks([{ path: 'README.md', content }], existsIn(files))
+    const result = auditMarkdownLinks([
+      { path: 'README.md', content },
+      { path: 'docs/design/CSPL_VISUAL_SYSTEM.md', content: '## 颜色' },
+      { path: 'docs/operator/QUICK_START.md', content: '# 步骤' },
+    ], existsIn(files))
     expect(result).toEqual({ ok: true, errors: [] })
+  })
+
+  it('检查当前文档和其他文档的真实章节，保留编码、重复标题、中文、行号和外部链接', () => {
+    const content = [
+      '# Codex 与 GitHub 协作', '## 使用 `npm run dev`', '## 使用 `npm run dev`',
+      '[同页](#codex-与-github-协作)', '[重名](#使用-npm-run-dev-1)',
+      '[更新](docs/operator/QUICK_START.md?plain=1#' + encodeURIComponent('收工更新和回退') + ')',
+      '[外部](https://example.org/path.md#other)', '[代码](src/director/appearance.css#L20)',
+      '[缺失](#missing)', '[旧标题](docs/operator/QUICK_START.md#旧版)',
+      '[围栏内的标题](#伪标题)', '~~~md', '## 伪标题', '~~~',
+      '[越界](%2e%2e/outside.md#test)',
+    ].join('\r\n')
+    const result = auditMarkdownLinks([
+      { path: 'README.md', content },
+      { path: 'docs\\operator\\QUICK_START.md', content: '## 收工、更新和回退' },
+    ], existsIn(files))
+    expect(result.ok).toBe(false)
+    expect(result.errors).toHaveLength(4)
+    expect(result.errors[0]).toMatch(/README.md:9 .*#missing/)
+    expect(result.errors[1]).toMatch(/README.md:10 .*QUICK_START.md#旧版/)
+    expect(result.errors[2]).toMatch(/README.md:11 .*#伪标题/)
+    expect(result.errors[3]).toContain('README.md:15 相对链接越出仓库')
   })
 
   it('相对路径按所在目录解析，并忽略围栏代码块中的示例', () => {
@@ -139,6 +188,21 @@ describe('契约 2：Markdown 内部相对链接有效', () => {
     expect(result.ok).toBe(false)
     expect(result.errors).toHaveLength(1)
     expect(result.errors[0]).toContain('REMOTE.md:2 相对链接越出仓库')
+  })
+})
+
+describe('文档里的 node senn 命令对照真实入口', () => {
+  it('识别帮助、命令行代码块和行内命令，逐项报告拼写错误', () => {
+    const content = [
+      'node senn setup、node senn dev/node senn check、node senn pack、node senn help',
+      '```sh', 'node senn chekc', '```', '错误：`node senn.js undeclared`。',
+      'node senn <任务>，node scripts/verify-installer.mjs',
+    ].join('\n')
+    const result = auditMarkdownSennCommands([{ path: 'README.md', content }])
+    expect(result.ok).toBe(false)
+    expect(result.errors).toHaveLength(2)
+    expect(result.errors[0]).toMatch(/README.md:3 .*node senn chekc/)
+    expect(result.errors[1]).toMatch(/README.md:5 .*node senn.js undeclared/)
   })
 })
 

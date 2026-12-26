@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "check": "npm run typecheck && npm run lint && npm run check:contracts && npm test && npm run build",
     "check:contracts": "node scripts/check-repo-contracts.mjs",
+    "check:release": "node scripts/check-release.mjs",
     "export:check": "node scripts/check-export-runtime.mjs",
     "export:install": "playwright install chromium",
     "setup": "npm run build",

@@ -5,14 +5,14 @@ import { once } from 'node:events'
 import {
   appendFileSync, constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync,
 } from 'node:fs'
-import { join, resolve, win32 } from 'node:path'
+import { basename, join, resolve, win32 } from 'node:path'
 import { createInterface } from 'node:readline'
 import { pathToFileURL } from 'node:url'
 import semver from 'semver'
 import { runAcceptance, withCleanup } from './desktop-lifecycle.mjs'
 
 const repo = 'senn-ai/senn-studio'
-const ref = 'refs/heads/SENN-AI/rc6-studio'
+const ref = 'refs/heads/release/windows'
 const legacy = { name: 'CSPL 导播台', version: '1.0.0-rc.5' }
 const legacyFile = 'CSPL-Director-1.0.0-rc.5-x64.exe'
 const legacyUrl = 'https://github.com/SENN-AI/senn-studio/releases/download/v1.0.0-rc.5/' + legacyFile
@@ -74,13 +74,19 @@ export function verifyLegacy(path) {
   assert.equal(sha256(path), legacyHash, 'Untrusted RC5 installer')
 }
 
+export function isStableVersion(version) {
+  return typeof version === 'string' && semver.valid(version) === version && /^\d+\.\d+\.\d+$/.test(version)
+}
+
 export function requestedPackage(event, version, output, hash) {
-  // Actions contains() ignores case. Require the literal marker on this push's head commit.
+  // Actions contains() ignores case. Only one exact marker on the verified head may select the installer.
   const head = event.head_commit
-  if (head?.id !== event.after || !head?.message?.includes('[v1.0.0-windows-package]')) return
-  if (head.message.toLowerCase().includes('[rc6-windows-package]')) return
-  assert.equal(version, '1.0.0')
-  const file = join(output, 'CSPL-Director-1.0.0-x64.exe')
+  if (!head || !/^[0-9a-f]{40}$/.test(event.after) || head.id !== event.after || typeof head.message !== 'string') return
+  const markers = head.message.match(/\[[^\[\]\r\n]+-windows-package\]/gi) ?? []
+  if (markers.length !== 1 || !/^\[v.+-windows-package\]$/.test(markers[0])) return
+  assert(isStableVersion(version), 'Only stable versions can be retained')
+  assert.equal(markers[0], `[v${version}-windows-package]`, 'Installer marker must match package.json')
+  const file = join(output, `CSPL-Director-${version}-x64.exe`)
   assert.equal(sha256(file), hash, 'Verified installer changed before upload')
   const { size } = stat(file)
   assert(size > 0)
@@ -387,8 +393,12 @@ async function main() {
     ], { encoding: 'utf8', timeout: 15000, env: { ...env, SENN_CHECKED_EXE: artifact.file } }).trim()
     assert.match(signature, /^[A-Za-z]+$/)
     console.log({ bytes: artifact.size, sha256: artifact.sha256, Authenticode: signature })
-    appendFileSync(env.GITHUB_OUTPUT, 'verified_v1_0_0=true\n')
+    appendFileSync(env.GITHUB_OUTPUT, `verified_installer=releases/windows/${basename(artifact.file)}\n`)
   }
+  console.log(JSON.stringify({
+    kind: 'nsis', status: 'pass', version, commit: env.GITHUB_SHA,
+    installerSha256: hash, asarSha256: payload.resources['app.asar'],
+  }))
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) await runAcceptance(main)

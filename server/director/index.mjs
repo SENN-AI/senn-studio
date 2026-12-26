@@ -29,6 +29,7 @@ import { remoteDesk } from '../remote/desk.mjs'
  *   draft: GraphicDraft
  *   studioRevision: number
  *   live: Scene & { visible: boolean, revision: number }
+ *   liveMedia?: MediaConfig | null
  * }} CheckState
  * @typedef {{
  *   draft: Scene
@@ -45,6 +46,21 @@ import { remoteDesk } from '../remote/desk.mjs'
  * }} CheckDisplayResult
  * @typedef {CheckResult | CheckDisplayResult} RequirementCheck
  */
+
+/**
+ * During preflight the preceding step may already have changed both the picture and its media.
+ * @param {CheckState} state
+ * @param {Scene} draft
+ * @param {boolean} hidden
+ */
+function publication(state, draft, hidden) {
+  const { live, liveMedia } = state
+  const media = profile(state.studio).media
+  const same = live.eventId === draft.eventId &&
+    programFingerprint(live, liveMedia) === programFingerprint(draft, media)
+  if (same && live.visible && !hidden) return
+  return { same, live: { ...draft, revision: live.revision + 1, visible: !hidden }, liveMedia: media }
+}
 
 /** @param {Live} live @returns {BpPlayback} */
 function staticBp(live) {
@@ -172,19 +188,6 @@ export function installDirector(ctx) {
     }
   }
   /**
-   * @param {Scene & { revision: number, visible: boolean }} old
-   * @param {Scene} draft
-   * @param {boolean} hidden
-   * @param {MediaConfig} [selectedMedia]
-   * @returns {{ same: boolean, live: Live | (Scene & { revision: number, visible: boolean }) }}
-   */
-  function publication(old, draft, hidden, selectedMedia) {
-    const same = old.eventId === draft.eventId &&
-      programFingerprint(old, selectedMedia && get().liveMedia) === programFingerprint(draft, selectedMedia)
-    if (same && old.visible && !hidden) return { same, live: old }
-    return { same, live: { ...draft, revision: old.revision + 1, visible: !hidden } }
-  }
-  /**
    * @param {string} action
    * @param {Record<string, any>} payload
    * @param {boolean} nativeDisplay
@@ -229,7 +232,8 @@ export function installDirector(ctx) {
       if (!Object.hasOwn(scenes, target)) continue
       const item = check(target, state)
       checks.push(item)
-      state = { ...state, live: publication(state.live, item.draft, payload.hidden).live }
+      const next = publication(state, item.draft, payload.hidden)
+      if (next) state = { ...state, live: next.live, liveMedia: next.liveMedia }
     }
     return checks
   }
@@ -239,14 +243,15 @@ export function installDirector(ctx) {
    * @param {Studio} [approvedStudio]
    */
   function publish(action, payload, approvedStudio) {
-    const studio = approvedStudio ?? get().studio
-    const { draft, errors, warnings, proof } = check(action, { ...get(), studio })
+    const current = get()
+    const state = approvedStudio ? { ...current, studio: approvedStudio } : current
+    const { draft, errors, warnings, proof } = check(action, state)
     if (errors.length) throw Error(errors.join('，'))
     if (warnings.length && !payload.approved?.includes(proof)) throw Error('内容已变化，请重新核对素材和场次')
-    const old = get().live
-    const media = profile(studio).media
-    const { same, live: planned } = publication(old, draft, payload.hidden, media)
-    if (planned === old) return
+    const next = publication(state, draft, payload.hidden)
+    if (!next) return
+    const old = state.live
+    const { same, live: planned, liveMedia: media } = next
     const live = {
       ...structuredClone(planned),
       bpPlayback: { ...createDefaultBpPlayback(), runId: old.bpPlayback?.runId || 0 },
@@ -256,7 +261,7 @@ export function installDirector(ctx) {
     cancelBp()
     commit({
       previousLive: old.revision ? old : null,
-      previousMedia: old.revision ? get().liveMedia : null,
+      previousMedia: old.revision ? state.liveMedia : null,
       liveMedia: media,
       live,
     })

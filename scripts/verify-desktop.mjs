@@ -6,6 +6,7 @@ import { windows, shortcuts, tray } from './verify-windows.mjs'
 import { interlocks, damagedSecret, cueDuringSave } from './verify-interlocks.mjs'
 import { runAcceptance } from './desktop-lifecycle.mjs'
 import { checkReceipt, observeOutput } from './output-receipt.mjs'
+import { desktopSamples, readDesktopEvidence } from './desktop-evidence.mjs'
 import { fixture, freePort, seed, launch, startDesktop, until } from './desktop-harness.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises'
@@ -28,15 +29,12 @@ let exe = ''
 let root = ''
 let obsPort = 0
 let port = 0
-const evidenceRoots = []
+const evidenceRoots = new Map()
 
-async function readEvidenceRows(folders) {
-  const rows = []
-  for (const folder of folders) {
-    const file = path.join(folder, 'evidence.jsonl')
-    rows.push(...parseEvidenceRows(await readFile(file, 'utf8'), file))
-  }
-  return rows
+function startScenario(name, folder) {
+  if (evidenceRoots.has(name)) throw Error('重复登记桌面场景 ' + name)
+  evidenceRoots.set(name, folder)
+  return launch(folder, port, exe)
 }
 
 function perfEvidenceRow(report) {
@@ -47,15 +45,26 @@ function perfEvidenceRow(report) {
   }
 }
 
-async function reportPerfBaseline(folders, build) {
-  const samples = extractPerfSamples(await readEvidenceRows(folders))
+async function reportPerfBaseline(build) {
+  const kind = soak ? 'soak' : process.argv.includes('--integration') ? 'integration' : 'desktop'
+  const reportRoot = soak ? root : await fixture()
+  const file = path.join(reportRoot, 'evidence.jsonl')
+  let samples
+  if (soak) {
+    samples = extractPerfSamples(parseEvidenceRows(await readFile(file, 'utf8'), file))
+  } else {
+    const records = await readDesktopEvidence(evidenceRoots)
+    // The portable evidence file contains each source row once, separate from the working libraries.
+    await writeFile(file, records.map(row => JSON.stringify(row) + '\n').join(''))
+    samples = desktopSamples(records, kind)
+  }
   let report
   try {
     report = evaluatePerfMetrics(samples, PERF_THRESHOLDS)
   } catch (error) {
     if (error && error.report) {
       console.error(error.report.summary)
-      await appendFile(path.join(root, 'evidence.jsonl'), JSON.stringify(perfEvidenceRow(error.report)) + '\n')
+      await appendFile(file, JSON.stringify(perfEvidenceRow(error.report)) + '\n')
     }
     throw error
   }
@@ -78,10 +87,9 @@ async function reportPerfBaseline(folders, build) {
   }
   console.log(report.summary)
   const row = perfEvidenceRow(report)
-  const kind = soak ? 'soak' : process.argv.includes('--integration') ? 'integration' : 'desktop'
   Object.assign(row.data, { kind, platform: process.platform, arch: process.arch, ...build, samples })
-  await appendFile(path.join(root, 'evidence.jsonl'), JSON.stringify(row) + '\n')
-  return report
+  await appendFile(file, JSON.stringify(row) + '\n')
+  return reportRoot
 }
 
 const png = async (file, root) => {
@@ -876,9 +884,8 @@ async function endurance(a) {
   await action('emergency')
   await log('endurance-complete', { elapsed: performance.now() - start })
 }
-async function run(test) {
-  if (!evidenceRoots.includes(root)) evidenceRoots.push(root)
-  const a = await launch(root, port, exe)
+async function run(name, test) {
+  const a = await startScenario(name, root)
   await a.run(async () => {
     try {
       await test(a)
@@ -913,28 +920,28 @@ async function main() {
   await runAcceptance(async () => {
     if (!soak && !process.argv.includes('--integration')) {
       await verifyStartupFailure()
-      await run(pasteSchedule)
+      await run('schedule', pasteSchedule)
     }
     if (!soak) {
-      await isolation(port, exe)
+      await isolation(port, startScenario)
       const fresh = await fixture()
       const previous = root
       root = fresh
       console.log('evidence', root)
       await seed(fresh)
       await damagedSecret(fresh)
-      await run(integration)
+      await run('integration', integration)
       root = await fixture()
       await seedHolding(root)
-      await run(a => verifyHoldingArt(a, root))
+      await run('holding', a => verifyHoldingArt(a, root))
       if (!process.argv.includes('--integration')) await readFile(path.join(previous, 'data/state.json'))
     } else {
       await seed(root)
-      await run(endurance)
+      await run('soak', endurance)
     }
     if (build) assert.equal(sha256(asar), build.asarSha256, '验收期间 app.asar 已变更')
-    await reportPerfBaseline(evidenceRoots, build)
-    console.log(JSON.stringify({ ok: true, soak, root }))
+    const reportRoot = await reportPerfBaseline(build)
+    console.log(JSON.stringify({ ok: true, soak, root: reportRoot }))
   })
 }
 

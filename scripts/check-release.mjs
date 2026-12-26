@@ -2,11 +2,13 @@ import { execFileSync } from 'node:child_process'
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import {
   PERF_THRESHOLDS, SOAK_DURATION_MS, SOAK_INTERVAL_MS, evaluatePerfMetrics, extractPerfSamples, parseEvidenceRows,
 } from './perf-baseline.mjs'
 import { isStableVersion, sha256 } from './verify-installer.mjs'
 import { checkReceipt } from './output-receipt.mjs'
+import { desktopSamples } from './desktop-evidence.mjs'
 
 function requireEvidence(condition, reason) {
   if (!condition) throw Error(reason)
@@ -72,20 +74,21 @@ function checkRun(file, build, kind) {
   requireEvidence(data.commit === build.commit, `${kind} 的验收提交不一致`)
   requireEvidence(data.asarSha256 === build.asarSha256, `${kind} 的 app.asar 与安装验收不一致`)
 
-  // Desktop measures across several isolated libraries. Only soak has all samples in a single file.
   if (kind === 'soak') checkEndurance(rows)
-  const raw = extractPerfSamples(rows)
-  const samples = kind === 'soak' ? raw : data.samples
+  const samples = kind === 'soak' ? extractPerfSamples(rows) : desktopSamples(rows.slice(0, -1))
   const required = kind === 'desktop' ? Object.keys(PERF_THRESHOLDS) : ['startupMs', 'receiptMs', 'residentMB']
   for (const key of required) {
     const values = samples?.[key]
     requireEvidence(Array.isArray(values) && values.length && values.every(value => Number.isFinite(value) && value >= 0),
       `${kind} 缺少有效性能样本 ${key}`)
-    if (kind === 'desktop') samples[key] = values.concat(raw[key])
   }
   const report = evaluatePerfMetrics(samples)
   const over = report.warnings.map(m => `${m.label} ${m.measured} > ${m.target} ${m.unit}`)
   requireEvidence(report.status === 'pass', `${kind} 未达到发布目标，${over.join('，')}`)
+  if (kind === 'desktop') {
+    for (const key of required) requireEvidence(isDeepStrictEqual(samples[key], data.samples?.[key]),
+      `${kind} ${PERF_THRESHOLDS[key].label} ${key} 汇总与原始样本不一致`)
+  }
   requireEvidence(data.status === 'pass', `${kind} 原始验收未通过`)
 }
 

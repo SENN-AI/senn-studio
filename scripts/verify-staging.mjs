@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { fixture, seed, launch, until } from './desktop-harness.mjs'
+import { fixture, seed, until } from './desktop-harness.mjs'
 
-export async function verifySyncedOutput(port, exe) {
+export async function verifySyncedOutput(startScenario) {
   const root = await fixture()
   await seed(root)
   const file = path.join(root, 'data/state.json')
@@ -11,7 +11,7 @@ export async function verifySyncedOutput(port, exe) {
   old.previousLive = { ...structuredClone(old.live), revision: 4, template: 'matchup' }
   delete old.previousLive.match.bestOf
   await writeFile(file, JSON.stringify(old))
-  const a = await launch(root, port, exe)
+  const a = await startScenario('synced-output', root)
   const { w, action, call, raw, monitor, log } = a
   const click = (name) => w.getByRole('button', { name, exact: true }).click()
   const save = ({ revision, studio }) => call('studio', { revision, studio }, 'PUT')
@@ -77,7 +77,7 @@ export async function verifySyncedOutput(port, exe) {
   })
 }
 
-export async function verifyStaging(port, exe) {
+export async function verifyStaging(startScenario) {
   const root = await fixture()
   await seed(root)
   const file = path.join(root, 'data/state.json')
@@ -85,7 +85,7 @@ export async function verifyStaging(port, exe) {
   old.previousLive = { ...old.live, revision: 4, template: 'matchup', card: 'opening' }
   delete old.previousLive.brand
   await writeFile(file, JSON.stringify(old))
-  const a = await launch(root, port, exe)
+  const a = await startScenario('staging', root)
   const { w, action, call, raw, monitor, log } = a
   const click = (name) => w.getByRole('button', { name, exact: true }).click()
   await a.run(async () => {

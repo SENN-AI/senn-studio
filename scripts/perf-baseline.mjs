@@ -224,34 +224,38 @@ export function evaluatePerfMetrics(samples = {}, thresholds = PERF_THRESHOLDS) 
   return report
 }
 
-function pushPerfSample(samples, key, value) {
-  if (isPerfSampleValue(value)) samples[key].push(value)
-}
-
 /**
  * 从现有 E2E evidence.jsonl 行中提取性能样本：
  * startup→启动耗时，interaction→操作反馈，output.delay→回执延迟，
  * desktop/soak→常驻内存，tray→托盘内存与空闲 CPU。
  */
-export function extractPerfSamples(rows) {
+export function extractPerfSamples(rows, { strict = false } = {}) {
   const samples = { startupMs: [], feedbackMs: [], receiptMs: [], residentMB: [], trayMB: [], idleCpu: [] }
   let actionSignal
   for (const row of Array.isArray(rows) ? rows : []) {
     if (!row || typeof row !== 'object') continue
     const data = row.data && typeof row.data === 'object' ? row.data : {}
-    if (row.type === 'startup') pushPerfSample(samples, 'startupMs', data.ms)
-    else if (row.type === 'interaction') pushPerfSample(samples, 'feedbackMs', 'feedbackMs' in data ? data.feedbackMs : data.ms)
+    const add = (key, value) => {
+      if (isPerfSampleValue(value)) samples[key].push(value)
+      else if (strict) throw Error(`${row.source}:${row.line} ${PERF_THRESHOLDS[key].label}样本无效`)
+    }
+    if (row.type === 'startup') add('startupMs', data.ms)
+    else if (row.type === 'interaction') add('feedbackMs', strict || 'feedbackMs' in data ? data.feedbackMs : data.ms)
     else if (row.type === 'output') {
       actionSignal = data.signal
-      pushPerfSample(samples, 'receiptMs', data.delay)
+      if (data.label !== 'connected' || data.delay !== null) add('receiptMs', data.delay)
     } else if (row.type === 'desktop' || row.type === 'soak') {
-      pushPerfSample(samples, 'residentMB', data.residentMB)
+      add('residentMB', data.residentMB)
       // Heartbeats repeat the first delay for a signal. Count a new signal during BP only once.
-      if (row.type === 'soak' && data.signal !== actionSignal) pushPerfSample(samples, 'receiptMs', data.delay)
-    }
-    else if (row.type === 'tray') {
-      pushPerfSample(samples, 'trayMB', data.residentMB)
-      pushPerfSample(samples, 'idleCpu', data.cpu)
+      if (row.type === 'soak' && data.signal !== actionSignal) add('receiptMs', data.delay)
+    } else if (row.type === 'tray') {
+      add('trayMB', data.residentMB)
+      add('idleCpu', data.cpu)
+    } else if (row.type === 'settingsSleep') {
+      add('residentMB', data.before?.residentMB)
+      add('residentMB', data.after?.residentMB)
+    } else if (row.type === 'uploadDuringClose') {
+      add('trayMB', data.released?.residentMB)
     }
   }
   return samples

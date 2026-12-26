@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { checkRelease } from '../scripts/check-release.mjs'
 import { checkReceipt } from '../scripts/output-receipt.mjs'
+import { readDesktopEvidence, desktopSamples } from '../scripts/desktop-evidence.mjs'
 import { PERF_THRESHOLDS } from '../scripts/perf-baseline.mjs'
 
 const { version: current } = JSON.parse(readFileSync('package.json', 'utf8'))
@@ -16,7 +17,10 @@ const asarSha256 = digest('test asar')
 const installer = `CSPL-Director-${version}-x64.exe`
 const duration = 8 * 3600000
 const guide = readFileSync('docs/v1-execution.md', 'utf8').replaceAll('\r\n', '\n')
-const samples = { startupMs: [2200], feedbackMs: [100], receiptMs: [80], residentMB: [240], trayMB: [150], idleCpu: [1] }
+const samples = {
+  startupMs: Array(9).fill(2200), feedbackMs: [100], receiptMs: [80, 45, 80, 80],
+  residentMB: [230, 200, 240], trayMB: [140, 150], idleCpu: [1],
+}
 const run = { platform: 'win32', arch: 'x64', commit, asarSha256, status: 'pass', kind: 'desktop', samples }
 const row = (type: string, data: object, ms = 0) => JSON.stringify({ at: new Date(ms), type, data })
 const startup = row('startup', { ms: 2100, package: true })
@@ -24,6 +28,23 @@ const receipt = (minute: number, at: number, signal = minute) => ({
   label: 'matchup', minutes: minute, connected: 1, at, delay: 45, error: '', signal, expectedSignal: signal,
   revision: minute, expectedRevision: minute,
 })
+const scenarios = ['schedule', 'operator', 'recovery', 'synced-output', 'staging', 'reviewed-changes', 'isolation', 'integration', 'holding']
+const desktopRows = scenarios.flatMap(source => {
+  const rows: Array<{type: string, data: object}> = [{ type: 'startup', data: { ms: 2200, package: true } }]
+  if (source === 'schedule') rows.push({ type: 'interaction', data: { feedbackMs: 100, ms: 6102 } })
+  if (['schedule', 'recovery', 'integration', 'holding'].includes(source))
+    rows.push({ type: 'output', data: { ...receipt(1, 0), delay: source === 'recovery' ? 45 : 80 } })
+  if (source === 'operator')
+    rows.push({ type: 'settingsSleep', data: { before: { residentMB: 230 }, after: { residentMB: 200 } } })
+  if (source === 'isolation')
+    rows.push({ type: 'uploadDuringClose', data: { uploading: { residentMB: 420 }, released: { residentMB: 140 } } })
+  if (source === 'integration')
+    rows.push({ type: 'desktop', data: { residentMB: 240 } }, { type: 'tray', data: { residentMB: 150, cpu: 1 } })
+  return rows.map((entry, i) => ({ at: new Date(0), source, folder: 'test-' + source, line: i + 1, ...entry }))
+})
+function desktopLog(rows = desktopRows, summary: object = run) {
+  return [...rows.map(r => JSON.stringify(r)), row('perf-baseline', summary)].join('\n')
+}
 const soakRows = [
   startup,
   row('endurance-start', { obs: true }),
@@ -53,7 +74,7 @@ beforeEach(() => {
   write(installer, 'test package')
   write(manifest.nsis, JSON.stringify(nsis))
   write('review.txt', 'isolated test record')
-  write('desktop.jsonl', startup + '\n' + row('perf-baseline', run))
+  write('desktop.jsonl', desktopLog())
   write('soak.jsonl', soakRows.join('\n'))
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
@@ -158,7 +179,7 @@ it.each([
   [{ platform: 'darwin' }, 'Windows x64'],
   [{ status: 'fail' }, 'desktop'],
 ] as const)('按原始样本复算，拒绝非完整桌面验收 %s', (change, reason) => {
-  write('desktop.jsonl', startup + '\n' + row('perf-baseline', { ...run, ...change }))
+  write('desktop.jsonl', desktopLog(desktopRows, { ...run, ...change }))
   expect(() => verify()).toThrow(reason)
 })
 
@@ -187,9 +208,55 @@ it.each([
   expect(() => verify()).toThrow(/回执/)
 })
 
-it('完整桌面汇总不能掩盖同一份日志里已超标的原始样本', () => {
-  write('desktop.jsonl', row('startup', { package: true, ms: 5000 }) + '\n' + row('perf-baseline', run))
-  expect(() => verify()).toThrow(/启动至可操作/)
+it.each([
+  ['holding', 'startup', { ms: 5000 }, '启动至可操作'],
+  ['operator', 'startup', { ms: 3500 }, '启动至可操作'],
+  ['recovery', 'output', { delay: 250 }, '输出确认'],
+  ['recovery', 'output', { error: '有图片加载失败' }, '回执'],
+  ['staging', 'startup', { ms: null }, '启动'],
+  ['operator', 'settingsSleep', { after: { residentMB: 251 } }, '常驻内存'],
+  ['isolation', 'uploadDuringClose', { released: { residentMB: 151 } }, '托盘'],
+] as const)('完整桌面汇总不能掩盖 %s 中的异常原始样本 %s', (source, type, change, reason) => {
+  const rows = structuredClone(desktopRows)
+  const target = rows.find(r => r.source === source && r.type === type)!
+  Object.assign(target.data, change)
+  write('desktop.jsonl', desktopLog(rows))
+  expect(() => verify()).toThrow(reason)
+})
+
+it.each(scenarios)('缺少工作库 %s 的原始记录时拒绝发布', source => {
+  write('desktop.jsonl', desktopLog(desktopRows.filter(r => r.source !== source)))
+  expect(() => verify()).toThrow(source)
+})
+
+it('从独立工作库收集原始行，保留故障原因和行号，不把工作库路径或其他日志带入汇总', async () => {
+  const folders = new Map<string, string>()
+  for (const source of scenarios) {
+    const folder = join(dir, 'test-' + source)
+    mkdirSync(folder)
+    folders.set(source, folder)
+    const entries = desktopRows.filter(r => r.source === source).map(r => row(r.type, r.data))
+    entries.splice(1, 0, row('local-only', { path: dir }))
+    if (source === 'integration') entries.push(row('late-image-fault', { delay: 7000, error: '有图片加载失败' }))
+    writeFileSync(join(folder, 'evidence.jsonl'), entries.join('\n'))
+  }
+  const records = await readDesktopEvidence(folders)
+  expect(JSON.stringify(records)).not.toContain(JSON.stringify(dir).slice(1, -1))
+  expect(records.find(r => r.type === 'late-image-fault')).toMatchObject({ source: 'integration', diagnostic: expect.stringContaining('缺失图片') })
+  expect(records.find(r => r.type === 'settingsSleep')?.line).toBe(3)
+  expect(desktopSamples(records)).toEqual(samples)
+  expect(desktopSamples(records.filter(r => r.source !== 'schedule'), 'integration').startupMs).toHaveLength(8)
+})
+
+it('拒绝相同来源重复计数、同一工作库冒充不同来源、漏掉回执以及汇总与原始记录不符', () => {
+  write('desktop.jsonl', desktopLog([...desktopRows, desktopRows[0]]))
+  expect(() => verify()).toThrow(/重复/)
+  write('desktop.jsonl', desktopLog(desktopRows.map(r => r.source === 'operator' ? { ...r, folder: 'test-schedule' } : r)))
+  expect(() => verify()).toThrow(/重复/)
+  write('desktop.jsonl', desktopLog(desktopRows.filter(r => r.source !== 'recovery' || r.type !== 'output')))
+  expect(() => verify()).toThrow(/recovery/)
+  write('desktop.jsonl', desktopLog(desktopRows, { ...run, samples: { ...samples, receiptMs: [80] } }))
+  expect(() => verify()).toThrow(/receiptMs/)
 })
 
 function changeReceipt(type: 'output' | 'soak', patch: object) {

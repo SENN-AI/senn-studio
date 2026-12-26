@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fixture, launch, seed, testShortcut, until } from './desktop-harness.mjs'
+import { fixture, seed, testShortcut, until } from './desktop-harness.mjs'
 import { reopenMain, waitForRenderers } from './verify-windows.mjs'
 
 const button = (page, name) => page.getByRole('button', { name, exact: true })
@@ -467,10 +467,10 @@ async function exerciseShortcuts({ w, app, action, call, raw, monitor, log }, ed
   await log('mappedShortcuts', { mute: true, hide: true, cancel: true, emergency: true, stale: true, wake: true, interrupted, remappedRejected: true, busyRejected: true })
 }
 
-export async function verifyOperator(port, exe) {
+export async function verifyOperator(startScenario) {
   const root = await fixture()
   await seed(root)
-  const a = await launch(root, port, exe)
+  const a = await startScenario('operator', root)
   await a.run(async () => {
     await command(a.w, 'editor')
     const editor = await until(() => a.app.windows().find((p) => p.url().includes('editor=1')), '独立窗口')

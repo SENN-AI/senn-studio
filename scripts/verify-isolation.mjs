@@ -5,7 +5,7 @@ import { assertWideBanner, pickAppearance, reopenMain, waitForRenderers } from '
 import { verifyOperator } from './verify-operator.mjs'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { fixture, seed, launch, until } from './desktop-harness.mjs'
+import { fixture, seed, until } from './desktop-harness.mjs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import assert from 'node:assert/strict'
@@ -213,7 +213,7 @@ async function rejectBrokenMigration(port) {
   }
 }
 
-async function reviewedChanges(port, exe) {
+async function reviewedChanges(startScenario) {
   const root = await fixture()
   await seed(root)
   const file = path.join(root, 'data/state.json')
@@ -221,7 +221,7 @@ async function reviewedChanges(port, exe) {
   old.previousLive = { ...old.live, template: 'today', revision: 1 }
   delete old.previousLive.todayMatches
   await writeFile(file, JSON.stringify(old))
-  const a = await launch(root, port, exe)
+  const a = await startScenario('reviewed-changes', root)
   const { w, action, raw, call, monitor, log } = a
   await a.run(async () => {
     const broken = await monitor()
@@ -301,12 +301,12 @@ async function reviewedChanges(port, exe) {
   })
 }
 
-export async function isolation(port, exe) {
-  await verifyOperator(port, exe)
-  await verifyRecovery(port, exe)
-  await verifySyncedOutput(port, exe)
-  await verifyStaging(port, exe)
-  await reviewedChanges(port, exe)
+export async function isolation(port, startScenario) {
+  await verifyOperator(startScenario)
+  await verifyRecovery(startScenario)
+  await verifySyncedOutput(startScenario)
+  await verifyStaging(startScenario)
+  await reviewedChanges(startScenario)
   await rejectBrokenMigration(port)
   const root = await fixture()
   await seed(root)
@@ -320,7 +320,7 @@ export async function isolation(port, exe) {
   old.previousLive.revision = 1
   old.previousLive.bp.maps[1].image = '/assets/old.png'
   await writeFile(file, JSON.stringify(old))
-  const a = await launch(root, port, exe)
+  const a = await startScenario('isolation', root)
   const errors = []
   await a.run(async () => {
     for (const check of [migrateImages, switchKeys, uploadDuringClose, mediaSleep, serviceFailure]) {

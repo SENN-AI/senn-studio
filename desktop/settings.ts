@@ -135,16 +135,18 @@ export function preferences(profile: string, isolated: string | undefined, prote
     }
   }
   let conflicts: string[] = []
-  let bound = false
+  // Emergency is dispatched directly by the main process. It keeps the service
+  // alive, but only other registered shortcuts need a renderer for confirmation.
+  const bound = new Set<string>()
   function bind(trigger: (action: string) => void) {
     globalShortcut.unregisterAll()
-    bound = false
+    bound.clear()
     conflicts = []
     if (!config.enabled) return
     for (const [action, key] of Object.entries({ emergency: config.keys.emergency, ...config.keys })) {
       if (!key) continue
       try {
-        if (globalShortcut.register(key, () => trigger(action))) bound = true
+        if (globalShortcut.register(key, () => trigger(action))) bound.add(action)
         else conflicts.push(key)
       } catch {
         conflicts.push(key)
@@ -266,7 +268,8 @@ export function preferences(profile: string, isolated: string | undefined, prote
     fallback,
     logDir,
     secrets,
-    hasShortcuts: () => bound,
+    hasShortcuts: () => bound.size > 0,
+    needsShortcutWindow: () => [...bound].some(action => action !== 'emergency'),
     bind,
     command,
     currentAppearance,

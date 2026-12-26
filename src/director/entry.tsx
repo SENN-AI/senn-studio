@@ -22,7 +22,7 @@ import { fixture } from '../season/match-editor'
 import { activeEvent, prepareOnlyMatch, updateEvent, setMatch, type SeasonMatch } from '../season/model'
 import type { MediaPanelProps } from '../media/model'
 import { api, desktop, useDirector, upload, type Machine, type UndoEntry } from './control'
-import { restoreSession, saveSession, type WindowSession } from './window-session'
+import { restoreSession, saveSession, type DeskView, type WindowSession } from './window-session'
 import { addProfiles, matchProfile, scene, type Snapshot, type Profile } from './model'
 import { Mini, LiveDesk, Stop, OutputLine } from './LiveDesk'
 import { Settings } from './Settings'
@@ -44,6 +44,7 @@ const initialAppearance = desktop?.initialAppearance ?? defaultAppearance
 const query = new URLSearchParams(location.search)
 const mini = query.has('mini')
 const initialPage: Page = query.has('editor') ? '赛程' : '直播台'
+const initialDesk: DeskView = { tool: '现场', compare: false }
 const root = createRoot(document.getElementById('root')!)
 
 if (!query.has('capture')) document.documentElement.dataset.appearance = initialAppearance
@@ -99,14 +100,16 @@ function resolvePage(saved?: string): Page {
 }
 
 // Only local navigation and undo belong to a sleeping window. Live state always comes from the service.
-function saveWindow(page: Page, preview: string, library: LibraryView, tabs: Map<string, TabSession>, undo: UndoEntry[]) {
+function saveWindow(page: Page, preview: string, view: DeskView, library: LibraryView, tabs: Map<string, TabSession>, undo: UndoEntry[]) {
   if (mini) return
-  if (!undo.length && !tabs.size && page === initialPage && preview === 'matchup') return
-  return saveSession({ page, preview, library: page === '素材' ? library : undefined, tabs: [...tabs], undo })
+  const desk = page === '直播台' && (view.compare || view.tool !== '现场') ? view : undefined
+  if (!desk && !undo.length && !tabs.size && page === initialPage && preview === 'matchup') return
+  return saveSession({ page, preview, desk, library: page === '素材' ? library : undefined, tabs: [...tabs], undo })
 }
 
 function App({ session }: { session?: WindowSession }) {
   const [page, go] = useState<Page>(() => resolvePage(session?.page))
+  const [desk, setDesk] = useState(session?.desk ?? initialDesk)
   const [libraryView, selectLibrary] = useState<LibraryView>(session?.library ?? 'teams')
   const tabSessions = useRef(new Map<string, TabSession>(session?.tabs))
   const importSession = useRef(0)
@@ -125,7 +128,7 @@ function App({ session }: { session?: WindowSession }) {
         .map(([id, text]) => [eventId, id, text]),
     )
     return entries.length ? JSON.stringify(entries) : ''
-  }, session?.undo ?? [], (history) => saveWindow(page, preview, libraryView, tabSessions.current, history), preview)
+  }, session?.undo ?? [], (history) => saveWindow(page, preview, desk, libraryView, tabSessions.current, history), preview)
   const reload = (saved?: Machine) => {
     if (saved) {
       set(saved)
@@ -276,6 +279,7 @@ function App({ session }: { session?: WindowSession }) {
   const goTo = async (v: Page) => {
     if (page === v || !(await c.leaveEditor())) return
     if (page === '素材') selectLibrary('teams')
+    if (page === '直播台') setDesk(initialDesk)
     go(v)
     setImport(undefined)
   }
@@ -332,6 +336,8 @@ function App({ session }: { session?: WindowSession }) {
             {page === '直播台' && (
               <LiveDesk
                 {...props}
+                view={desk}
+                setView={setDesk}
                 mixer={mixer}
                 selected={preview}
                 select={setPreview}
@@ -512,6 +518,7 @@ function App({ session }: { session?: WindowSession }) {
             onClick={async () => {
               if (await c.resolve(false).catch((e) => c.notify(e instanceof Error ? e.message : String(e)))) {
                 setImport(undefined)
+                setDesk(initialDesk)
                 resetEditor((value) => value + 1)
               }
             }}

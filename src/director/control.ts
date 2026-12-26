@@ -83,7 +83,14 @@ export async function api<T>(path: string, data?: unknown, method = data ? 'POST
   return result
 }
 let activeUploads = 0
-let sleepAfterUpload = false
+// One controller per document. Only retry a sleep check that actually hit
+// work in progress. The main process owns the hide/reopen marker.
+let sleepAfterWork = false
+function retrySleep() {
+  if (!sleepAfterWork || activeUploads) return
+  sleepAfterWork = false
+  void desktop.command('activity-finished')
+}
 export async function upload(file: File) {
   activeUploads++
   try {
@@ -94,10 +101,7 @@ export async function upload(file: File) {
     return (await api<{ url: string }>(isVideo ? 'videos' : 'assets', form)).url
   } finally {
     activeUploads--
-    if (!activeUploads && sleepAfterUpload) {
-      sleepAfterUpload = false
-      void desktop.command('uploads-finished')
-    }
+    retrySleep()
   }
 }
 
@@ -146,6 +150,10 @@ export function useDirector(
   const current = useRef<Snapshot | undefined>(undefined)
   const savedBase = useRef<Snapshot | undefined>(undefined)
   const activeActions = useRef(0)
+  function actionFinished() {
+    activeActions.current--
+    if (!activeActions.current) retrySleep()
+  }
   const version = useRef(0)
   const undo = useRef(initialUndo)
   const [conflict, setConflict] = useState<number>()
@@ -446,6 +454,7 @@ export function useDirector(
     } finally {
       committing.current = false
       setImporting(false)
+      if (!returnToInput.current) retrySleep()
       void refresh()
     }
   }
@@ -482,6 +491,7 @@ export function useDirector(
     } finally {
       resolvingNow.current = false
       setResolving(false)
+      retrySleep()
     }
   }
   async function resolveDraft(keep: boolean) {
@@ -578,10 +588,11 @@ export function useDirector(
       if (action === 'emergency') notify('已下达急停，请核对 OBS 画面和声音')
       return result
     } catch (e) {
+      sleepAfterWork = false
       notify((e as Error).message)
       throw e
     } finally {
-      activeActions.current--
+      actionFinished()
       void refresh()
     }
   }
@@ -592,9 +603,10 @@ export function useDirector(
       await api('clock', { action, seconds })
       await refresh()
     } catch (error) {
+      sleepAfterWork = false
       notify(String(error))
     } finally {
-      activeActions.current--
+      actionFinished()
     }
   }
   async function mix({ action, value }: Pick<MediaCommand, 'action' | 'value'>) {
@@ -612,9 +624,10 @@ export function useDirector(
       await api('mixer', { action, value, revision: version.current, epoch })
       await refresh()
     } catch (e) {
+      sleepAfterWork = false
       notify((e as Error).message)
     } finally {
-      activeActions.current--
+      actionFinished()
     }
   }
   async function copyOutput() {
@@ -679,8 +692,8 @@ export function useDirector(
       if (closing && activeUploads) throw Error('请等待素材上传完成')
       if (key === 'sleep') {
         const keepOpen = () => {
-          if (activeUploads) sleepAfterUpload = true
-          return !current.current || activeActions.current || resolvingNow.current || committing.current || activeUploads || pendingBp() ||
+          sleepAfterWork = !!(activeUploads || activeActions.current || resolvingNow.current || committing.current)
+          return !current.current || sleepAfterWork || pendingBp() ||
             document.querySelector('[data-unsaved=true]:not([inert] *),[data-saving-password=true],[data-keep-awake=true]') ||
             document.querySelector(
               '.shade[open],.conflict,.editor,.ss-split,.ss-panel textarea:not(details textarea, .ss-bp textarea:placeholder-shown),input[type=file]:focus',

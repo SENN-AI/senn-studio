@@ -69,7 +69,7 @@ function scheduleSleep(win: BrowserWindow) {
   clearTimeout(sleepTimers.get(win))
   const timer = setTimeout(async () => {
     const eligible = () => sleepTimers.get(win) === timer && !win.isDestroyed() && !win.isVisible() &&
-      !sleepBlocked(lifecycle) && lifecycle.service === 'ready' && (win !== main || !prefs.hasShortcuts())
+      !sleepBlocked(lifecycle) && lifecycle.service === 'ready' && (win !== main || !prefs.needsShortcutWindow())
     if (!eligible()) return
     let session: string | undefined
     const canSleep = await request(win, 'sleep', (data) => { session = data })
@@ -496,7 +496,7 @@ async function boot() {
       backgroundNotice()
       return
     }
-    if (key === 'uploads-finished') {
+    if (key === 'activity-finished') {
       recheckSleep(owner)
       return
     }
@@ -542,10 +542,10 @@ async function boot() {
         const result = await prefs.command(key, value, ask)
         if (key === 'showKey' || key === 'info') return result
         if (key === 'settings' && lifecycle.service === 'ready') {
-          const hadShortcuts = prefs.hasShortcuts()
+          const neededWindow = prefs.needsShortcutWindow()
           prefs.bind(trigger)
-          if (prefs.hasShortcuts() && !main) openWindow(false, false, true)
-          if (hadShortcuts && !prefs.hasShortcuts()) recheckSleep(main)
+          if (prefs.needsShortcutWindow() && !main) openWindow(false, false, true)
+          if (neededWindow && !prefs.needsShortcutWindow()) recheckSleep(main)
         }
         await syncCredentials(service)
         for (const win of [main, editor, mini]) {

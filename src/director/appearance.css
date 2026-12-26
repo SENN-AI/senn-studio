@@ -92,6 +92,14 @@
   --destructive-hover-text: #ffffff;
 }
 
+/* Don't load the broadcast font subsets in every control window. Keep them as
+   the fallback on machines without the local UI fonts, and first in previews. */
+.director, .director :is(.ss-panel, .cspl-media, .bcast-panel) {
+  font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", var(--font-cn);
+}
+.director .preview-frame { font-family: var(--font-cn); }
+.director.waiting { background: none; }
+
 .director .ss-panel {
   --ss-bg: var(--studio-panel);
   --ss-surface: var(--surface);

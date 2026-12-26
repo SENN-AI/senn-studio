@@ -337,10 +337,36 @@ async function mappedShortcuts(a, editor) {
   try {
     await command(w, 'settings', { base, edit: enabled })
     await exerciseShortcuts(a, editor, enabled, press)
+    await emergencyOnly(a, editor, enabled, press)
   } finally {
     await bindings.evaluate((bindings) => bindings.restore())
     await bindings.dispose()
   }
+}
+
+async function emergencyOnly(a, editor, enabled, press) {
+  const read = () => a.call('monitor', undefined, 'GET', editor)
+  const save = async edit => command(editor, 'settings', { base: await command(editor, 'info'), edit })
+  const dormant = { ...enabled, keys: { emergency: enabled.keys.emergency } }
+  await save(dormant)
+  await a.call('action', { action: 'opening' }, 'POST', editor)
+  assert((await read()).live.visible)
+  await press('emergency')
+  await until(async () => !(await read()).live.visible, '只绑定急停时仍能停止播出')
+  assert.equal(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1,
+    '只绑定急停时应只有原来的编辑窗')
+  await save(enabled)
+  const main = await until(() => a.app.windows().find(p => p.url().endsWith('/studio')), '其它快捷键需要后台主台')
+  await main.locator('.live-grid').waitFor()
+  await save(dormant)
+  await until(() => main.isClosed(), '只剩急停时释放已收起的主台')
+  const released = await waitForRenderers(a, ['editor'])
+  await a.call('action', { action: 'opening' }, 'POST', editor)
+  assert((await read()).live.visible)
+  await press('emergency')
+  await until(async () => !(await read()).live.visible, '主台释放后急停仍然有效')
+  await save({ ...enabled, enabled: false })
+  await a.log('emergency-sleep', { released, stopped: true })
 }
 
 async function exerciseShortcuts({ w, app, action, call, raw, monitor, log }, editor, enabled, press) {

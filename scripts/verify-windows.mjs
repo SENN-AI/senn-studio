@@ -295,6 +295,22 @@ export async function shortcuts(a) {
   }
 }
 
+export async function verifyWindowFonts(a, editor, mini) {
+  const fonts = (page, selector) => page.locator(selector).first().evaluate(async element => {
+    await document.fonts.ready
+    return {
+      first: getComputedStyle(element).fontFamily.split(',')[0].replaceAll('"', ''),
+      loaded: [...document.fonts].filter(font => font.status === 'loaded').length,
+    }
+  })
+  const [desk, schedule, compact, preview] = await Promise.all([
+    fonts(a.w, '.director'), fonts(editor, '.ss-panel'), fonts(mini, '.mini'), fonts(a.w, '.preview-frame'),
+  ])
+  await a.log('window-fonts', { desk, schedule, compact, preview })
+  assert.equal(preview.first, 'Noto Sans SC Variable')
+  for (const ui of [desk, schedule, compact]) assert.notEqual(ui.first, preview.first, '控制窗口不应优先加载播出字体')
+}
+
 export async function waitForRenderers(a, roles) {
   return until(async () => {
     const sample = await a.metrics()
@@ -353,6 +369,73 @@ export async function reopenMain(a, ready = '.live-grid') {
   await main.locator(ready).waitFor()
   a.useWindow(main)
   return main
+}
+
+// Hold a real command across the first sleep check. A completed request must not
+// strand a hidden renderer or close a window the operator has opened again.
+export async function verifyActionSleep(a) {
+  const { app, call, log, ack, action } = a
+  await action('matchup')
+  const before = await ack('action-sleep')
+  await a.w.getByRole('button', { name: 'PGM 对比', exact: true }).click()
+  for (const reopen of [true, false]) {
+    const page = a.w
+    const gate = Promise.withResolvers()
+    let held
+    const pause = route => {
+      held = gate.promise.then(() => route.continue())
+      return held
+    }
+    await page.route('**/api/clock', pause)
+    const timer = page.getByRole('button', { name: '计时', exact: true })
+    if (await timer.getAttribute('aria-pressed') !== 'true') await timer.click()
+    const start = page.getByRole('button', { name: '按分钟开始', exact: true })
+    try {
+      await start.click()
+      await until(() => !!held, '计时请求在途')
+      await page.evaluate(() => window.director.command('background'))
+      await sleep(1800)
+      assert(!page.isClosed(), '计时请求完成前须保留窗口')
+      if (reopen) assert.equal(await reopenMain(a), page)
+    } finally {
+      gate.resolve()
+      await held
+      await page.unroute('**/api/clock', pause)
+    }
+    if (reopen) {
+      await until(async () => (await call('monitor')).clock.status === 'running', '计时已启动')
+      await sleep(1700)
+      assert(!page.isClosed(), '任务结束不能关闭重开的控制窗口')
+    } else {
+      await until(() => page.isClosed(), '计时完成后释放隐藏主台', 4500)
+      const released = await waitForRenderers(a, [])
+      const resumed = await reopenMain(a)
+      assert.equal(await resumed.getByRole('button', { name: '计时', exact: true }).getAttribute('aria-pressed'), 'true')
+      assert.equal(await resumed.locator('.screens.compare > .screen').count(), 2)
+      const after = await ack('action-reopen')
+      assert.equal(after.clock.status, 'running')
+      assert.equal(after.clock.configuredSeconds, 600)
+      assert.deepEqual(after.live, before.live)
+      assert.equal(app.windows().length, 1)
+      await log('action-sleep', { released, reopened: true, timer: true, liveUnchanged: true })
+    }
+  }
+  const pending = a.w
+  const field = pending.getByLabel('自定义分钟', { exact: true })
+  await field.fill('17')
+  await a.w.evaluate(() => window.director.command('background'))
+  await sleep(1800)
+  assert.equal(await reopenMain(a), pending)
+  assert.equal(await field.inputValue(), '17', '自定义计时输入不能丢失')
+  await field.fill('10')
+  await a.w.getByRole('button', { name: '混音', exact: true }).click()
+  await a.w.evaluate(() => window.director.command('background'))
+  await waitForRenderers(a, [])
+  const mixer = await reopenMain(a)
+  assert.equal(await mixer.getByRole('button', { name: '混音', exact: true }).getAttribute('aria-pressed'), 'true')
+  await mixer.getByRole('button', { name: '单屏', exact: true }).click()
+  await mixer.getByRole('button', { name: '现场', exact: true }).click()
+  await action('emergency')
 }
 
 export async function tray(a) {

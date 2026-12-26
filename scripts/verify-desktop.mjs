@@ -2,7 +2,7 @@ import { createBpImportExample } from '../src/shared/bp-import.ts'
 import { eventMaps } from '../src/season/model.ts'
 import { seedHolding, verifyHoldingArt } from './verify-holding-art.mjs'
 import { isolation } from './verify-isolation.mjs'
-import { windows, shortcuts, tray, verifyLargeHistory } from './verify-windows.mjs'
+import { windows, shortcuts, tray, verifyActionSleep, verifyLargeHistory, verifyWindowFonts } from './verify-windows.mjs'
 import { verifyExportSleep } from './verify-export-sleep.mjs'
 import { interlocks, damagedSecret, cueDuringSave } from './verify-interlocks.mjs'
 import { runAcceptance } from './desktop-lifecycle.mjs'
@@ -814,6 +814,7 @@ async function integration(a) {
   assert(titles.some(title => title.startsWith('SENN Studio · 独立窗口 · ')))
   await log('studio-brand', { titles, themes: ['dark', 'light'] })
   await w.getByRole('button', { name: '直播台', exact: true }).click()
+  await verifyWindowFonts(a, editor, mini)
   const settings = JSON.parse(await readFile(path.join(root + '.profile', 'machine.json'), 'utf8'))
   assert.equal(settings.appearance, 'light')
   const pin = mini.getByRole('button', { name: '已置顶', exact: true })
@@ -847,6 +848,8 @@ async function integration(a) {
   await assertWindowsMuted(app, '托盘重开后')
   await verifyExportSleep(a)
   await assertWindowsMuted(app, '长导出休眠重开后')
+  await verifyActionSleep(a)
+  await assertWindowsMuted(app, '后台计时休眠重开后')
   await action('opening')
   const good = await ack('opening')
   await page.evaluate(() => {

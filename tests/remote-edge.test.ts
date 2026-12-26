@@ -270,6 +270,8 @@ describe('listenRemote 与网络接口边界', () => {
     await writeFile(path.join(dir, 'fullchain.pem'), 'cert')
     await writeFile(path.join(dir, 'key.pem'), 'key')
     await expect(actual.listenRemote(() => {})).rejects.toThrow('隔离验收只允许回环地址')
+    await writeFile(path.join(dir, 'host.txt'), '192.168.0.10\n')
+    await expect(actual.listenRemote(() => {})).rejects.toThrow('隔离验收只允许回环地址')
     await writeFile(path.join(dir, 'host.txt'), 'bad host!\n')
     setEnv('CSPL_ACCEPTANCE', undefined)
     await expect(actual.listenRemote(() => {})).rejects.toThrow(

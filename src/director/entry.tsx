@@ -26,7 +26,7 @@ import { addProfiles, matchProfile, scene, type Snapshot, type Profile } from '.
 import { Mini, LiveDesk, Stop, OutputLine } from './LiveDesk'
 import { Settings } from './Settings'
 import { Decision, DialogLayer, StudioDialog } from './Dialogs'
-import { History, Library, BrandPanel } from './Panels'
+import { History, Library, BrandPanel, type LibraryView } from './Panels'
 import './output.css'
 import './studio.css'
 import './appearance.css'
@@ -92,7 +92,7 @@ async function capture(mode: string) {
   ])
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 }
-type WindowSession = { page: string; preview: string; tabs: [string, TabSession][]; undo: UndoEntry[] }
+type WindowSession = { page: string; preview: string; library?: LibraryView; tabs: [string, TabSession][]; undo: UndoEntry[] }
 
 function resolvePage(saved?: string): Page {
   if (saved === '直播台' || saved === '赛程' || saved === '素材' || saved === '设置') return saved
@@ -100,11 +100,10 @@ function resolvePage(saved?: string): Page {
 }
 
 // Only local navigation and undo belong to a sleeping window. Live state always comes from the service.
-function saveWindow(page: Page, preview: string, tabs: Map<string, TabSession>, undo: UndoEntry[]) {
+function saveWindow(page: Page, preview: string, library: LibraryView, tabs: Map<string, TabSession>, undo: UndoEntry[]) {
   if (mini) return
-  if (page !== '赛程' && page !== '直播台') return false
   if (!undo.length && !tabs.size && page === initialPage && preview === 'matchup') return
-  const navigation = JSON.stringify({ page, preview, tabs: [...tabs] })
+  const navigation = JSON.stringify({ page, preview, library: page === '素材' ? library : undefined, tabs: [...tabs] })
   const entries: string[] = []
   const prefix = navigation.slice(0, -1) + ',"undo":['
   const suffix = ']}'
@@ -121,6 +120,7 @@ function saveWindow(page: Page, preview: string, tabs: Map<string, TabSession>, 
 
 function App({ session }: { session?: WindowSession }) {
   const [page, go] = useState<Page>(() => resolvePage(session?.page))
+  const [libraryView, selectLibrary] = useState<LibraryView>(session?.library ?? 'teams')
   const tabSessions = useRef(new Map<string, TabSession>(session?.tabs))
   const importSession = useRef(0)
   const [editorKey, resetEditor] = useState(0)
@@ -138,7 +138,7 @@ function App({ session }: { session?: WindowSession }) {
         .map(([id, text]) => [eventId, id, text]),
     )
     return entries.length ? JSON.stringify(entries) : ''
-  }, session?.undo ?? [], (history) => saveWindow(page, preview, tabSessions.current, history), preview)
+  }, session?.undo ?? [], (history) => saveWindow(page, preview, libraryView, tabSessions.current, history), preview)
   const reload = (saved?: Machine) => {
     if (saved) {
       set(saved)
@@ -288,6 +288,7 @@ function App({ session }: { session?: WindowSession }) {
     (m?.obs?.obsError && '上次联动 · ' + m.obs.obsError)
   const goTo = async (v: Page) => {
     if (page === v || !(await c.leaveEditor())) return
+    if (page === '素材') selectLibrary('teams')
     go(v)
     setImport(undefined)
   }
@@ -402,7 +403,7 @@ function App({ session }: { session?: WindowSession }) {
                 }}
               />
             )}
-            {page === '素材' && <Library {...props} mixer={mixer} />}
+            {page === '素材' && <Library {...props} mixer={mixer} view={libraryView} select={selectLibrary} />}
             {page === '设置' && (
               <Settings
                 {...props}

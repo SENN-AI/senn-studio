@@ -42,6 +42,7 @@ let libraryId = ''
 let service: Electron.UtilityProcess | undefined
 let prefs: ReturnType<typeof preferences>
 const sleeping = new Map<'main' | 'editor', string>()
+// A hidden window keeps its marker until it reopens or closes, even if a task prevented sleep.
 const sleepTimers = new Map<BrowserWindow, ReturnType<typeof setTimeout>>()
 
 function dispatch(event: LifecycleEvent) {
@@ -64,20 +65,23 @@ function backgroundNotice() {
     noSound: true,
   })
 }
-function hideWindow(win: BrowserWindow, small: boolean, role: 'main' | 'editor') {
-  win.hide()
+function scheduleSleep(win: BrowserWindow) {
   clearTimeout(sleepTimers.get(win))
   const timer = setTimeout(async () => {
-    if (win.isDestroyed() || sleepBlocked(lifecycle) || win.isVisible() || lifecycle.service !== 'ready') return
-    if (win === main && prefs.hasShortcuts()) return
+    const eligible = () => sleepTimers.get(win) === timer && !win.isDestroyed() && !win.isVisible() &&
+      !sleepBlocked(lifecycle) && lifecycle.service === 'ready' && (win !== main || !prefs.hasShortcuts())
+    if (!eligible()) return
     let session: string | undefined
     const canSleep = await request(win, 'sleep', (data) => { session = data })
-    if (!canSleep || win.isDestroyed() || win.isVisible() || sleepTimers.get(win) !== timer ||
-        sleepBlocked(lifecycle) || (win === main && prefs.hasShortcuts())) return
-    if (!small && session) sleeping.set(role, session)
+    if (!canSleep || !eligible()) return
+    if (win !== mini && session) sleeping.set(win === editor ? 'editor' : 'main', session)
     win.destroy()
   }, 1400)
   sleepTimers.set(win, timer)
+}
+function hideWindow(win: BrowserWindow) {
+  win.hide()
+  scheduleSleep(win)
 }
 function openWindow(small: boolean, editing = false, background = false) {
   const old = small ? mini : editing ? editor : main
@@ -120,6 +124,7 @@ function openWindow(small: boolean, editing = false, background = false) {
   if (small) mini = win
   else if (editing) editor = win
   else main = win
+  if (background) scheduleSleep(win)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   win.webContents.setAudioMuted(true)
@@ -128,7 +133,7 @@ function openWindow(small: boolean, editing = false, background = false) {
     if (isQuitting(lifecycle)) return
     event.preventDefault()
     if (exitPending(lifecycle)) return
-    hideWindow(win, small, role)
+    hideWindow(win)
     if (win === main) dispatch('main-closed')
     // An editor or mini desk can still be opening or minimized. Only its own close releases it.
     const auxiliaryOpen = [editor, mini].some((w) => w && !w.isDestroyed() && !sleepTimers.has(w))
@@ -470,6 +475,7 @@ async function boot() {
     if (key === 'controls-loaded') {
       if (owner !== mini) sleeping.delete(role)
       controlsLoaded(owner.webContents)
+      if (sleepTimers.has(owner)) scheduleSleep(owner)
       return
     }
     if (key === 'reconnect') {
@@ -482,8 +488,12 @@ async function boot() {
     }
     if (key === 'background' && owner === main && !exitPending(lifecycle)) {
       dispatch('background')
-      hideWindow(owner, false, 'main')
+      hideWindow(owner)
       backgroundNotice()
+      return
+    }
+    if (key === 'uploads-finished') {
+      if (sleepTimers.has(owner)) scheduleSleep(owner)
       return
     }
     if (exitPending(lifecycle) && key !== 'info') throw Error('导播台正在退出')
@@ -525,8 +535,10 @@ async function boot() {
         const result = await prefs.command(key, value, ask)
         if (key === 'showKey' || key === 'info') return result
         if (key === 'settings' && lifecycle.service === 'ready') {
+          const hadShortcuts = prefs.hasShortcuts()
           prefs.bind(trigger)
           if (prefs.hasShortcuts() && !main) openWindow(false, false, true)
+          if (hadShortcuts && !prefs.hasShortcuts() && main && sleepTimers.has(main)) scheduleSleep(main)
         }
         await syncCredentials(service)
         for (const win of [main, editor, mini]) {

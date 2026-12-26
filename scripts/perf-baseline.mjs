@@ -1,3 +1,21 @@
+export const SOAK_INTERVAL_MS = 60_000
+export const SOAK_DURATION_MS = 8 * 3_600_000
+
+/** A corrupt row could hide a slow sample. Fail with the location, without echoing local data. */
+export function parseEvidenceRows(text, label) {
+  return text.trimEnd().split(/\r?\n/).map((line, i) => {
+    let row
+    try {
+      row = JSON.parse(line)
+    } catch {
+      throw Error(`${label}:${i + 1} JSON 格式错误`)
+    }
+    if (typeof row?.type !== 'string' || !row.data || typeof row.data !== 'object')
+      throw Error(`${label}:${i + 1} 缺少验收事件或数据`)
+    return row
+  })
+}
+
 /**
  * 两级性能阈值：
  * - warn：docs/v1-execution.md 的发布目标，超过仅打印醒目 WARN，不因本机调试波动误红 CI。
@@ -165,7 +183,7 @@ function buildPerfReport(samples, thresholds) {
   const failures = metrics.filter((metric) => metric.status === 'fail')
   const skipped = metrics.filter((metric) => metric.status === 'skipped')
   const evaluated = metrics.filter((metric) => metric.status !== 'skipped')
-  const status = failures.length ? 'fail' : warnings.length ? 'warn' : 'pass'
+  const status = failures.length ? 'fail' : warnings.length ? 'warn' : evaluated.length ? 'pass' : 'skipped'
   const conclusion = failures.length
     ? '结论：FAIL（' +
       failures.length +
@@ -180,7 +198,7 @@ function buildPerfReport(samples, thresholds) {
         ' 项超过发布目标但未超过硬上限，仅告警不拦截）'
       : evaluated.length
         ? '结论：PASS（' + evaluated.length + ' 项全部达标，' + skipped.length + ' 项未采集）'
-        : '结论：PASS（无可用性能样本，跳过基线评估；' + skipped.length + ' 项未采集）'
+        : '结论：SKIP（无可用性能样本，' + skipped.length + ' 项未采集）'
   const summary = [
     '性能基线评估（目标来源：docs/v1-execution.md 发布目标；每项取最大实测样本）',
     ...metrics.map(formatPerfMetricLine),
@@ -192,7 +210,7 @@ function buildPerfReport(samples, thresholds) {
 /**
  * 评估性能样本并生成中文结构化基线摘要。
  * 样本可按指标传入单值或数组；空值/缺失字段标记为 skipped，不计入失败。
- * 任一指标超过硬上限时，抛出带 report 的可读错误；否则返回 { status: 'pass' | 'warn', ... }。
+ * 任一指标超过硬上限时抛错。日常检查允许缺项，发布检查另行要求全部达标。
  */
 export function evaluatePerfMetrics(samples = {}, thresholds = PERF_THRESHOLDS) {
   const report = buildPerfReport(samples, thresholds)
@@ -221,7 +239,7 @@ export function extractPerfSamples(rows) {
     if (!row || typeof row !== 'object') continue
     const data = row.data && typeof row.data === 'object' ? row.data : {}
     if (row.type === 'startup') pushPerfSample(samples, 'startupMs', data.ms)
-    else if (row.type === 'interaction') pushPerfSample(samples, 'feedbackMs', data.ms)
+    else if (row.type === 'interaction') pushPerfSample(samples, 'feedbackMs', 'feedbackMs' in data ? data.feedbackMs : data.ms)
     else if (row.type === 'output') pushPerfSample(samples, 'receiptMs', data.delay)
     else if (row.type === 'desktop' || row.type === 'soak') pushPerfSample(samples, 'residentMB', data.residentMB)
     else if (row.type === 'tray') {

@@ -109,6 +109,7 @@ export function RemoteSettings({ c }: { c: Control }) {
   return (
     <details
       id="setting-6"
+      data-keep-awake={open || busy}
       onToggle={(e) => {
         if (e.target !== e.currentTarget) return
         setOpen(e.currentTarget.open)

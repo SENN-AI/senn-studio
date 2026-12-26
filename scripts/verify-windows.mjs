@@ -210,6 +210,24 @@ export async function shortcuts(a) {
   }
 }
 
+export async function waitForRenderers(a, roles) {
+  return until(async () => {
+    const sample = await a.metrics()
+    const tabs = sample.memory.filter((entry) => entry.type === 'Tab')
+    return tabs.length === roles.length && roles.every((role) => tabs.some((tab) => tab.role === role)) && sample
+  }, '等待控制台渲染进程变为 ' + (roles.join('、') || '零个'))
+}
+
+export async function reopenMain(a, ready = '.live-grid') {
+  const { app } = a
+  await app.evaluate(({ app }) => app.emit(process.platform === 'darwin' ? 'activate' : 'second-instance'))
+  const main = await until(() => app.windows().find((p) => !p.isClosed() && p.url().endsWith('/studio')), '从托盘重开主台')
+  main.setDefaultTimeout(8000)
+  await main.locator(ready).waitFor()
+  a.useWindow(main)
+  return main
+}
+
 export async function tray(a) {
   const { app, log, metrics, ack, call, monitor, action } = a
   const draft = (await call('studio')).studio
@@ -230,12 +248,9 @@ export async function tray(a) {
     windows: await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
   })
   await until(() => app.windows().length === 0, '没有临时输入时释放全部控制窗口')
-  await app.evaluate(({ app }) => app.emit(process.platform === 'darwin' ? 'activate' : 'second-instance'))
-  const main = await until(() => app.windows().find((p) => p.url().endsWith('/studio')), '从托盘重开主台')
-  main.setDefaultTimeout(8000)
-  await main.locator('.live-grid').waitFor()
+  await waitForRenderers(a, [])
+  const main = await reopenMain(a)
   assert.equal(await main.locator('.director').getAttribute('data-appearance'), 'light')
-  a.useWindow(main)
   const after = await ack('tray-reopen')
   assert.deepEqual(after.live, before.live)
   assert.equal(after.clock.endsAt, before.clock.endsAt)

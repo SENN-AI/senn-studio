@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { verifyStaging, verifySyncedOutput } from './verify-staging.mjs'
 import { verifyRecovery } from './verify-recovery.mjs'
-import { assertWideBanner, pickAppearance } from './verify-windows.mjs'
+import { assertWideBanner, pickAppearance, reopenMain, waitForRenderers } from './verify-windows.mjs'
 import { verifyOperator } from './verify-operator.mjs'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -45,7 +45,16 @@ async function migrateImages({ w, log }) {
   await log('mapIsolation', { live: true, previous: true })
 }
 
-async function uploadDuringClose({ app, w, log }, root) {
+function closeMain(app) {
+  return app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((win) => win.webContents.getURL().endsWith('/studio'))
+      .close(),
+  )
+}
+
+async function uploadDuringClose(a, root) {
+  const { app, w, log, call, monitor } = a
   const select = (name) => w.getByRole('button', { name, exact: true }).first().click()
   await select('素材')
   await select('音视频')
@@ -60,19 +69,23 @@ async function uploadDuringClose({ app, w, log }, root) {
     downloadThroughput: -1,
     uploadThroughput: 128000,
   })
+  let uploading, clock
   try {
     await w
       .getByLabel('上传暂停', { exact: true })
       .setInputFiles([path.join(root, 'data/assets/pause.wav'), path.join(root, 'data/assets/victory.wav')])
     await w.getByText('上传暂停 1/2').waitFor()
     await select('直播台')
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()
-        .find((win) => win.webContents.getURL().endsWith('/studio'))
-        .close(),
-    )
+    await closeMain(app)
+    const blocked = w.getByRole('alertdialog')
+    await blocked.getByText('暂未退出').waitFor()
+    await blocked.getByRole('button', { name: '知道了' }).click()
+    clock = await call('clock', { action: 'start', seconds: 120 })
+    await closeMain(app)
     await sleep(1900)
     assert(!w.isClosed(), '上传期间休眠销毁了窗口')
+    uploading = await a.metrics()
+    assert(uploading.memory.some((entry) => entry.role === 'main'))
     const folder = (await w.evaluate(() => window.director.command('info'))).root
     await until(
       async () => {
@@ -82,10 +95,50 @@ async function uploadDuringClose({ app, w, log }, root) {
       '隐藏窗口后完整上传并保存两首曲目',
       18000,
     )
-    await log('uploadDuringClose', { uploaded: 2, saved: true })
   } finally {
     await session.detach().catch(() => {})
   }
+  await until(() => w.isClosed(), '后台上传保存完成后释放主台渲染进程')
+  const released = await waitForRenderers(a, [])
+  await reopenMain(a)
+  const resumed = (await monitor()).clock
+  assert.equal(resumed.status, 'running')
+  assert.equal(resumed.endsAt, clock.endsAt)
+  assert.equal((await call('studio')).studio.book.events[0].profile.media.playlists.pause.length, 3)
+  await log('uploadDuringClose', { uploaded: 2, saved: true, uploading, released })
+}
+
+async function mediaSleep(a, root) {
+  const { app, w, log, call } = a
+  await w.getByRole('button', { name: '素材', exact: true }).click()
+  await w.getByRole('button', { name: '音视频', exact: true }).click()
+  const victory = (page) => page.getByRole('group', { name: '媒体分类' }).getByRole('button', { name: /胜局/ })
+  await victory(w).click()
+  const search = w.getByLabel('搜索素材')
+  await search.fill('victory')
+  await closeMain(app)
+  await sleep(1900)
+  assert(!w.isClosed(), '不应清空素材搜索')
+  assert(await reopenMain(a, '.cspl-media-panel') === w)
+  assert.equal(await search.inputValue(), 'victory')
+  await search.fill('')
+  const input = w.getByLabel('上传胜局', { exact: true })
+  await input.setInputFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.from('test') })
+  const error = w.locator('.cspl-media-message').filter({ hasText: '格式不支持' })
+  await error.waitFor()
+  await closeMain(app)
+  await sleep(1900)
+  assert(!w.isClosed(), '上传错误应留在原窗')
+  assert(await reopenMain(a, '.cspl-media-panel') === w)
+  await error.waitFor()
+  await input.setInputFiles(path.join(root, 'data/assets/victory.wav'))
+  await closeMain(app)
+  await until(() => w.isClosed(), '上传成功后直接从素材页收起应释放主台')
+  await waitForRenderers(a, [])
+  const restored = await reopenMain(a, '.cspl-media-panel')
+  assert.equal(await victory(restored).getAttribute('aria-pressed'), 'true')
+  assert.equal((await call('studio')).studio.book.events[0].profile.media.playlists.victory.length, 2)
+  await log('mediaSleep', { search: true, error: true, released: true, channel: 'victory' })
 }
 
 async function serviceFailure({ app, w, call, log, errors }) {
@@ -270,7 +323,7 @@ export async function isolation(port, exe) {
   const a = await launch(root, port, exe)
   const errors = []
   await a.run(async () => {
-    for (const check of [migrateImages, switchKeys, uploadDuringClose, serviceFailure]) {
+    for (const check of [migrateImages, switchKeys, uploadDuringClose, mediaSleep, serviceFailure]) {
       try {
         await check(a, root)
       } catch (e) {

@@ -6,14 +6,16 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { npmCommand, preparePreview, requireWindowsPack } from './scripts/dev-platform.mjs'
 
-process.chdir(import.meta.dirname)
-const [task, ...extra] = process.argv.slice(2)
 const actions = new Map([
   ['dev', preview],
   ['check', verify],
   ['setup', setup],
   ['pack', pack],
 ])
+
+export function isSennCommand(name) {
+  return name === 'help' || actions.has(name)
+}
 
 function help() {
   console.log(`
@@ -87,20 +89,27 @@ function pack() {
   console.log('本地安装包', resolve(output))
 }
 
-if (!actions.has(task) || extra.length) {
-  help()
-  process.exit(task === undefined || (task === 'help' && !extra.length) ? 0 : 2)
+async function main() {
+  process.chdir(import.meta.dirname)
+  const [task, ...extra] = process.argv.slice(2)
+  if (!actions.has(task) || extra.length) {
+    help()
+    process.exit(task === undefined || (task === 'help' && !extra.length) ? 0 : 2)
+  }
+  const [major, minor] = process.versions.node.split('.').map(Number)
+  if (major < 22 || (major === 22 && minor < 12))
+    throw Error('需要 Node.js 22.12+（推荐 Node.js 24）和 npm，请先安装。')
+  for (const dir of ['node_modules', 'build', 'dist', 'work', 'work/legacy-dist', 'releases', 'releases/windows']) {
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink())
+      throw Error(dir + ' 是链接，请改用独立工作区，避免改写其他目录。')
+  }
+  // IDE terminals can inherit Electron flags from the host application.
+  delete process.env.ELECTRON_RUN_AS_NODE
+  delete process.env.ELECTRON_OVERRIDE_DIST_PATH
+  delete process.env.CSPL_ACCEPTANCE
+  await actions.get(task)()
 }
 
-const [major, minor] = process.versions.node.split('.').map(Number)
-if (major < 22 || (major === 22 && minor < 12))
-  throw Error('需要 Node.js 22.12+（推荐 Node.js 24）和 npm，请先安装。')
-for (const dir of ['node_modules', 'build', 'dist', 'work', 'work/legacy-dist', 'releases', 'releases/windows']) {
-  if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink())
-    throw Error(dir + ' 是链接，请改用独立工作区，避免改写其他目录。')
-}
-// IDE terminals can inherit Electron flags from the host application.
-delete process.env.ELECTRON_RUN_AS_NODE
-delete process.env.ELECTRON_OVERRIDE_DIST_PATH
-delete process.env.CSPL_ACCEPTANCE
-await actions.get(task)()
+// Node 22.12 lacks import.meta.main and keeps the extensionless "node senn" in argv.
+if (import.meta.main ?? (process.argv[1] === import.meta.filename || process.argv[1] + '.js' === import.meta.filename))
+  await main()

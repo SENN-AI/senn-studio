@@ -9,7 +9,7 @@ import {
 import './media.css';
 
 function FilePicker({ panel, kind }: { panel: MediaPanelProps; kind: Channel }) {
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<{ text: string; failed: boolean }>();
   const [localProgress, update] = useState('');
   const transfer = JSON.stringify([panel.uploads?.scope, kind]);
   const progress = panel.uploads?.status[transfer] ?? localProgress;
@@ -32,11 +32,11 @@ function FilePicker({ panel, kind }: { panel: MediaPanelProps; kind: Channel }) 
     if (!files.length || progress) return;
     const error = checkFiles(panel.config, kind, files);
     if (error) {
-      setMessage(error);
+      setMessage({ text: error, failed: true });
       panel.notify(error);
       return;
     }
-    setMessage('');
+    setMessage(undefined);
     const added: Track[] = [];
     const failed: string[] = [];
     for (const [i, file] of files.entries()) {
@@ -56,7 +56,7 @@ function FilePicker({ panel, kind }: { panel: MediaPanelProps; kind: Channel }) 
       current.onChange(updateList(current.config, kind, [...items, ...added]));
     }
     const result = [`${names[kind]}已添加 ${added.length} 项`, ...failed].join(' · ');
-    setMessage(result);
+    setMessage({ text: result, failed: failed.length > 0 });
     if (current) current.notify(result);
     else if (failed.length) panel.notify(result);
     setProgress('');
@@ -77,7 +77,7 @@ function FilePicker({ panel, kind }: { panel: MediaPanelProps; kind: Channel }) 
       <option value="">从「素材」添加…</option>
       {reusable.map(t=><option key={t.url} value={t.url}>{t.name}</option>)}
     </select>}
-    {message && <span className="cspl-media-message" role="status">{message}</span>}
+    {message && <span className="cspl-media-message" role="status" data-keep-awake={message.failed}>{message.text}</span>}
   </div>;
 }
 
@@ -210,11 +210,12 @@ function Rows({ panel, kind, query }: { panel: MediaPanelProps; kind: Channel; q
   return <ol className="cspl-media-list">{rows}</ol>;
 }
 
-export function MediaPanel(panel: MediaPanelProps) {
-  const [kind, setKind] = useState<Channel>('pause');
+export function MediaPanel(panel: MediaPanelProps & { selection?: { kind: Channel; setKind: (kind: Channel) => void } }) {
+  const [local, choose] = useState<Channel>('pause');
+  const { kind, setKind } = panel.selection ?? { kind: local, setKind: choose };
   const [query, setQuery] = useState('');
   const { config, status, send } = panel;
-  return <section className="cspl-media cspl-media-panel" aria-label="播放列表">
+  return <section className="cspl-media cspl-media-panel" aria-label="播放列表" data-keep-awake={!!query}>
     <div className="cspl-media-line">
       <strong className="cspl-media-title">播放列表</strong>
       <span>控制台静音 · 仅 OBS 出声</span>

@@ -10,14 +10,14 @@ body:
     id: version
     attributes:
       label: 项目版本
-      placeholder: 例如 v0.1.0
+      placeholder: 填写设置页显示的版本号，源码运行可附提交号
     validations:
       required: true
   - type: input
     id: environment
     attributes:
       label: 运行环境
-      placeholder: 例如 Windows 11、Node.js 20.19、OBS 31
+      placeholder: 系统与 OBS 版本，源码运行请附 Node.js 版本
     validations:
       required: true
   - type: textarea

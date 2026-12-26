@@ -27,7 +27,9 @@ $env:CSPL_REMOTE_DIR = 'F:\SENN-private\remote'
 node senn dev
 ```
 
-运行本地打包程序时，设置同一进程环境变量再启动 exe。首次检查使用独立的 CSPL_INSTALL_ROOT 和 PORT，避免接触原有资料。打开这个实例的 /render/live，并在 OBS 确认实际画面与音轨。
+用打包版和真实手机联调时，请用独立测试机或没有导播资料的 Windows 测试账户。确认默认库为空、3190 端口空闲，在同一 PowerShell 会话中仅设置上面的 `CSPL_REMOTE_DIR` 后启动 exe。不要设置 `CSPL_INSTALL_ROOT`、`PORT` 或 `CSPL_ACCEPTANCE`。核对设置中的实际资料目录，把该实例的 `/render/live` 接入单独的 OBS 场景并试录画面与音轨。
+
+打包版仅在[隔离验收](#隔离验收)模式下允许自定义资料目录和端口，此时遥控只监听 `127.0.0.1`，局域网手机无法连接。
 
 ## 使用
 

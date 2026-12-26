@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fixture, launch, seed, testShortcut, until } from './desktop-harness.mjs'
+import { reopenMain, waitForRenderers } from './verify-windows.mjs'
 
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const key = (page, name) => page.locator('#setting-3').getByLabel(name, { exact: true })
@@ -218,7 +220,16 @@ async function partialProgram({ action, raw, call, monitor, log }, editor) {
   await log('partialProgram', { restored: true, delayed: true })
 }
 
-async function pendingPassword({ w, call, raw, monitor, log }) {
+async function pendingPassword(a) {
+  const { w, call, raw, monitor, log } = a
+  async function retainSettings(reason) {
+    await button(w, '收进托盘').click()
+    await sleep(1900)
+    assert(!w.isClosed(), reason)
+    assert(await reopenMain(a, '#setting-0') === w)
+  }
+  const base = await command(w, 'info')
+  await command(w, 'settings', { base, edit: { ...base, enabled: false } })
   assert.equal((await raw('action', { action: 'custom:hide' })).status, 422)
   assert.match((await monitor()).obs.obsError, /联动未开启/)
   await button(w, '设置').click()
@@ -235,6 +246,7 @@ async function pendingPassword({ w, call, raw, monitor, log }) {
   await password.fill(text)
   await linked.uncheck()
   await w.getByText(/密码尚未保存，仅保留在本窗口/).waitFor()
+  await retainSettings('未保存的密码应保留在原窗')
   await linked.check()
   assert(await password.inputValue() === text)
   await button(w, '直播台').click()
@@ -256,6 +268,7 @@ async function pendingPassword({ w, call, raw, monitor, log }) {
   const login = w.getByLabel('开机启动')
   await delay.fill('120')
   await login.uncheck()
+  await retainSettings('动作和快捷键草稿应保留在原窗')
   await button(w, '直播台').click()
   assert.match(await prompt.innerText(), /密码[\s\S]*动作编排[\s\S]*快捷键/)
   assert(!(await prompt.innerText()).includes(text))
@@ -276,6 +289,23 @@ async function pendingPassword({ w, call, raw, monitor, log }) {
   assert(!JSON.stringify(await call('studio')).includes(text))
   await linked.uncheck()
   await until(async () => !(await call('studio')).studio.obs.enabled, '等待联动关闭保存')
+  await openDetails(w, '#setting-6')
+  await button(w, '开启遥控').waitFor()
+  await retainSettings('手机配对区展开时应保留原窗')
+  await w.locator('#setting-6[open] > summary').click()
+  await button(w, '收进托盘').click()
+  assert(await reopenMain(a, '#setting-0') === w)
+  await sleep(1900)
+  assert(!w.isClosed(), '立即重开应取消原来的休眠计时')
+  const before = await waitForRenderers(a, ['main', 'editor'])
+  await button(w, '收进托盘').click()
+  await until(() => w.isClosed(), '设置没有未存输入时收进托盘应释放主台')
+  const after = await waitForRenderers(a, ['editor'])
+  const restored = await reopenMain(a, '#setting-0')
+  assert(!(await restored.getByLabel('启用联动').isChecked()))
+  assert(!(await command(restored, 'info')).passwordSet)
+  assert(!JSON.stringify(await call('studio')).includes(text))
+  await log('settingsSleep', { before, after, restored: true, remotePanelRetained: true, reopenCancelledSleep: true })
   await log('pendingPassword', { retained: true, discarded: true, persisted: false, combined: true, clearedError: true })
 }
 
@@ -423,6 +453,17 @@ async function exerciseShortcuts({ w, app, action, call, raw, monitor, log }, ed
   await press('emergency')
   assert.equal((await running).status, 422)
   assert(!(await read()).live.visible)
+  await command(busy, 'background')
+  await sleep(1900)
+  assert(!busy.isClosed(), '有快捷键时必须保留后台主台')
+  await command(editor, 'settings', { base: enabled, edit: disabled })
+  await until(() => busy.isClosed(), '从编辑窗停用快捷键后释放已收起的主台')
+  await command(editor, 'settings', { base: disabled, edit: enabled })
+  const background = await until(main, '为快捷键创建后台主台')
+  await background.locator('.live-grid').waitFor()
+  await command(editor, 'settings', { base: enabled, edit: disabled })
+  await until(() => background.isClosed(), '停用快捷键后释放为快捷键创建的后台主台')
+  await log('shortcutSleep', { keptWhileBound: true, hiddenReleased: true, backgroundReleased: true })
   await log('mappedShortcuts', { mute: true, hide: true, cancel: true, emergency: true, stale: true, wake: true, interrupted, remappedRejected: true, busyRejected: true })
 }
 

@@ -1,4 +1,4 @@
-:root { --black: #080808; --deep: #121212; --panel: #171717; --line: rgba(238,238,235,.72); --muted: #666666; --white: #f2f2f0; --orange: #ff5a00; --font-display: 'Barlow Condensed', 'Noto Sans SC Variable', 'Microsoft YaHei', sans-serif; --font-cn: 'Noto Sans SC Variable', 'Microsoft YaHei', sans-serif; }
+:root { --black: #080808; --deep: #121212; --panel: #171717; --line: rgba(238,238,235,.72); --tactical-gray: #292929; --muted: #666666; --white: #f2f2f0; --pure-white: #ffffff; --orange: #ff5a00; --font-display: 'Barlow Condensed', 'Noto Sans SC Variable', 'Microsoft YaHei', sans-serif; --font-cn: 'Noto Sans SC Variable', 'Microsoft YaHei', sans-serif; }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; min-height: 100%; width: 100%; }
 body { background: #050505; color: var(--white); font-family: var(--font-cn); }

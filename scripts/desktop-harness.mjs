@@ -146,13 +146,28 @@ export async function launch(root, port, exe) {
     return page
   }
   const metrics = () =>
-    app.evaluate(({ app }) => {
+    app.evaluate(({ app, BrowserWindow }) => {
       const entries = app.getAppMetrics()
+      const windows = new Map()
+      for (const { webContents } of BrowserWindow.getAllWindows()) {
+        const url = new URL(webContents.getURL() || 'about:blank')
+        if (url.pathname !== '/studio') continue
+        const query = url.searchParams
+        const role = query.has('mini') ? 'mini' : query.has('editor') ? 'editor' : query.has('capture') ? 'capture' : 'main'
+        windows.set(webContents.getOSProcessId(), role)
+      }
       return {
         cpu: +entries.reduce((a, v) => a + v.cpu.percentCPUUsage, 0).toFixed(2),
         residentMB: Math.round(entries.reduce((a, v) => a + v.memory.workingSetSize, 0) / 1024),
-        privateMB: Math.round(entries.reduce((a, v) => a + (v.memory.privateBytes || 0), 0) / 1024),
+        privateMB: entries.every((v) => Number.isFinite(v.memory.privateBytes))
+          ? Math.round(entries.reduce((a, v) => a + v.memory.privateBytes, 0) / 1024)
+          : null,
         processes: entries.length,
+        memory: entries.map(({ pid, type, name, serviceName, memory }) => ({
+          role: windows.get(pid) ?? name ?? serviceName ?? type,
+          type,
+          workingSetKB: memory.workingSetSize,
+        })),
       }
     })
   async function close() {

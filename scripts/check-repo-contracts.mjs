@@ -1,13 +1,14 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import path, { join, posix, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isSennCommand } from '../senn.js'
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 
-const PRIVATE_DIRECTORIES = new Set(['data', 'exports', 'backups', 'logs', 'qa', 'work'])
+const PRIVATE_DIRECTORIES = new Set(['data', 'exports', 'backups', 'logs', 'qa', 'work', 'recordings', '.trash'])
+const PRIVATE_FILES = new Set(['machine.json', 'remote-identity.json', 'evidence.jsonl', 'nsis-evidence.json', 'release-evidence.json'])
 const PRIVATE_EXTENSIONS = /\.(pem|key|p12|pfx|mp4|mkv)$/i
-const SKIPPED_MARKDOWN_DIRECTORIES = new Set(['node_modules', 'dist', 'build', 'work', '.git', 'releases'])
 
 function normalizeRepoPath(value) {
   return value.replace(/\\/g, '/')
@@ -37,29 +38,37 @@ export function auditPrivateTrackedFiles(trackedFiles) {
 }
 
 /**
- * 契约 2：Markdown 内部相对路径链接必须指向仓库内真实存在的路径。
+ * 契约 2：Markdown 相对链接及其章节必须存在。
  * @param {MarkdownDocument[]} documents
  * @param {(repoPath: string) => boolean} pathExists
  * @returns {AuditResult}
  */
 export function auditMarkdownLinks(documents, pathExists) {
   const errors = []
+  const pages = new Map(documents.map(({ path, content }) => {
+    const lines = stripFencedCode(content.split(/\r?\n/))
+    return [normalizeRepoPath(path), { lines, anchors: markdownAnchors(lines) }]
+  }))
   for (const document of documents) {
-    const lines = stripFencedCode(String(document.content ?? '').split(/\r?\n/))
+    const source = normalizeRepoPath(document.path)
+    const { lines } = pages.get(source)
     lines.forEach((line, index) => {
       const visible = stripInlineCode(line)
       for (const rawTarget of extractLinkTargets(visible)) {
-        const target = cleanLinkTarget(rawTarget)
-        if (!target || isIgnoredLink(target)) continue
-        const resolved = resolveRepoPath(document.path, target)
+        if (isIgnoredLink(rawTarget)) continue
+        const [file, fragment] = rawTarget.split('#', 2)
+        const target = decodeLink(file.split('?')[0])
+        const resolved = target ? resolveRepoPath(source, target) : source
         if (resolved === null) {
           errors.push(`${document.path}:${index + 1} 相对链接越出仓库：${target}`)
           continue
         }
-        if (!pathExists(resolved)) {
+        if (target && !pathExists(resolved)) {
           errors.push(
             `${document.path}:${index + 1} 相对链接目标不存在：${target}（解析为 ${resolved}）`,
           )
+        } else if (fragment && /\.md$/i.test(resolved) && !pages.get(resolved)?.anchors.has(decodeLink(fragment))) {
+          errors.push(`${document.path}:${index + 1} Markdown 章节不存在：${rawTarget}（请核对 ${resolved} 的标题）`)
         }
       }
     })
@@ -74,17 +83,21 @@ export function auditMarkdownLinks(documents, pathExists) {
  * @returns {AuditResult}
  */
 export function auditMarkdownNpmScripts(documents, scripts) {
+  return auditCommands(documents, /\bnpm\s+run\s+([\w.:-]+)/g, name => Object.hasOwn(scripts, name), 'npm 脚本')
+}
+
+/** @param {MarkdownDocument[]} documents */
+export function auditMarkdownSennCommands(documents) {
+  return auditCommands(documents, /\bnode\s+(?:\.\/)?senn(?:\.js)?\s+([\w.:-]+)/g, isSennCommand, 'SENN 命令')
+}
+
+function auditCommands(documents, pattern, exists, label) {
   const errors = []
-  const known = new Set(Object.keys(scripts ?? {}))
-  for (const document of documents) {
-    const lines = String(document.content ?? '').split(/\r?\n/)
-    lines.forEach((line, index) => {
-      for (const match of line.matchAll(/\bnpm\s+run\s+([A-Za-z0-9][A-Za-z0-9_.:-]*)/g)) {
+  for (const { path, content } of documents) {
+    content.split(/\r?\n/).forEach((line, index) => {
+      for (const match of line.matchAll(pattern)) {
         const name = match[1].replace(/[.:-]+$/, '')
-        if (!name || known.has(name)) continue
-        errors.push(
-          `${document.path}:${index + 1} 提及不存在的 npm 脚本：npm run ${name}`,
-        )
+        if (name && !exists(name)) errors.push(`${path}:${index + 1} 提及不存在的 ${label}：${match[0]}`)
       }
     })
   }
@@ -144,12 +157,13 @@ function matchPrivateReason(file) {
   const segments = file.split('/').filter(Boolean)
   if (segments.length === 0) return null
   const base = segments[segments.length - 1].toLowerCase()
+  if (PRIVATE_FILES.has(base)) return base
+  if (PRIVATE_EXTENSIONS.test(base)) return base.slice(base.lastIndexOf('.'))
   const directories = segments.slice(0, -1).map((segment) => segment.toLowerCase())
   const privateDir = directories.find((segment) => PRIVATE_DIRECTORIES.has(segment))
   if (privateDir) return `${privateDir}/`
   if (base === '.env.example') return null
   if (base === '.env' || base.startsWith('.env.')) return '.env'
-  if (PRIVATE_EXTENSIONS.test(base)) return base.slice(base.lastIndexOf('.'))
   return null
 }
 
@@ -194,18 +208,27 @@ function extractLinkTargets(line) {
   return targets
 }
 
-function cleanLinkTarget(raw) {
-  let target = raw.trim()
-  if (!target || target.startsWith('#')) return ''
-  if (target.startsWith('<') && target.endsWith('>')) target = target.slice(1, -1).trim()
-  if (!target) return ''
-  target = target.replace(/[?#].*$/, '')
-  try {
-    target = decodeURIComponent(target)
-  } catch {
-    // Keep the raw target when it is not valid percent-encoding.
+function markdownAnchors(lines) {
+  const anchors = new Set()
+  for (const [i, line] of lines.entries()) {
+    const heading = line.match(/^ {0,3}#{1,6}\s+(.+?)\s*$/)?.[1] ??
+      (/^ {0,3}(?:=+|-+)\s*$/.test(lines[i + 1]) ? line.trim() : '')
+    if (!heading) continue
+    const slug = heading.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/<[^>]+>/g, '')
+      .replace(/\s+#+$/, '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '').replace(/ /g, '-')
+    let id = slug
+    for (let suffix = 1; anchors.has(id); suffix++) id = slug + '-' + suffix
+    anchors.add(id)
   }
-  return target.trim()
+  return anchors
+}
+
+function decodeLink(target) {
+  try {
+    return decodeURIComponent(target)
+  } catch {
+    return target
+  }
 }
 
 function isIgnoredLink(target) {
@@ -229,8 +252,8 @@ function repoPathExists(repoRoot, file) {
   return existsSync(absolute)
 }
 
-function gitTrackedFiles(repoRoot) {
-  const result = spawnSync('git', ['ls-files', '-z'], { cwd: repoRoot, encoding: 'utf8' })
+function gitFiles(repoRoot, args = []) {
+  const result = spawnSync('git', ['ls-files', '-z', ...args], { cwd: repoRoot, encoding: 'utf8' })
   if (result.error) throw result.error
   if (result.status !== 0) {
     throw new Error((result.stderr || '').trim() || `git ls-files 退出码 ${result.status}`)
@@ -238,30 +261,13 @@ function gitTrackedFiles(repoRoot) {
   return result.stdout.split('\0').filter(Boolean)
 }
 
-function collectMarkdownFiles(repoRoot, trackedFiles) {
-  const files = new Set()
-  for (const file of trackedFiles) {
-    if (/\.md$/i.test(file)) files.add(normalizeRepoPath(file))
-  }
-  const walk = (directory) => {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (SKIPPED_MARKDOWN_DIRECTORIES.has(entry.name)) continue
-      const fullPath = join(directory, entry.name)
-      if (entry.isDirectory()) {
-        walk(fullPath)
-      } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
-        files.add(normalizeRepoPath(relative(repoRoot, fullPath)))
-      }
-    }
-  }
-  walk(repoRoot)
-  return [...files].sort()
-}
-
 function main() {
   let trackedFiles
+  let markdownPaths
   try {
-    trackedFiles = gitTrackedFiles(REPO_ROOT)
+    trackedFiles = gitFiles(REPO_ROOT)
+    const untrackedDocs = gitFiles(REPO_ROOT, ['--others', '--exclude-standard', '--', ':(icase)*.md'])
+    markdownPaths = [...trackedFiles, ...untrackedDocs].filter(file => /\.md$/i.test(file) && !matchPrivateReason(file))
   } catch (error) {
     console.error(`无法读取 git ls-files：${error.message}`)
     process.exitCode = 1
@@ -269,13 +275,12 @@ function main() {
   }
 
   const packageJson = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'))
-  const markdownPaths = collectMarkdownFiles(REPO_ROOT, trackedFiles)
-  const documents = markdownPaths.map((path) => ({
-    path,
-    content: readFileSync(join(REPO_ROOT, path), 'utf8'),
-  }))
-  const readmePath = join(REPO_ROOT, 'README.md')
-  const readmeContent = existsSync(readmePath) ? readFileSync(readmePath, 'utf8') : ''
+  const documents = markdownPaths.map(path => {
+    const file = join(REPO_ROOT, path)
+    if (!lstatSync(file).isFile()) throw Error(`文档必须是普通文件：${path}`)
+    return { path, content: readFileSync(file, 'utf8') }
+  })
+  const readmeContent = documents.find(doc => doc.path === 'README.md')?.content ?? ''
 
   const checks = [
     {
@@ -283,7 +288,7 @@ function main() {
       result: auditPrivateTrackedFiles(trackedFiles),
     },
     {
-      name: '契约 2：Markdown 内部相对链接有效',
+      name: '契约 2：Markdown 内部相对链接和章节有效',
       result: auditMarkdownLinks(documents, (repoPath) => repoPathExists(REPO_ROOT, repoPath)),
     },
     {
@@ -293,6 +298,10 @@ function main() {
     {
       name: '契约 4：README.md 版本号与 package.json 一致',
       result: auditReadmeVersion(readmeContent, packageJson.version),
+    },
+    {
+      name: '契约 5：Markdown 中 node senn 命令存在',
+      result: auditMarkdownSennCommands(documents),
     },
   ]
 

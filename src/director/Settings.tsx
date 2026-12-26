@@ -81,7 +81,7 @@ export function Settings({
   if (showLook) sections.push(['外观与包装', 'setting-1'])
   sections.push(['资料与版本', 'setting-2'], ['高级', 'setting-3'])
   return (
-    <div className="subpage settings">
+    <div className="subpage settings" data-keep-awake={busy || !!update}>
       <nav aria-label="设置分区">
         {sections.map(([title, id]) => (
           <button

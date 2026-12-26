@@ -82,6 +82,7 @@ export async function api<T>(path: string, data?: unknown, method = data ? 'POST
   return result
 }
 let activeUploads = 0
+let sleepAfterUpload = false
 export async function upload(file: File) {
   activeUploads++
   try {
@@ -92,6 +93,10 @@ export async function upload(file: File) {
     return (await api<{ url: string }>(isVideo ? 'videos' : 'assets', form)).url
   } finally {
     activeUploads--
+    if (!activeUploads && sleepAfterUpload) {
+      sleepAfterUpload = false
+      void desktop.command('uploads-finished')
+    }
   }
 }
 
@@ -667,15 +672,17 @@ export function useDirector(
         return
       }
       const closing = key === 'flush' || key === 'flush-exit' || key === 'flush-idle'
-      if ((key === 'sleep' || closing) && committing.current) return false
-      if ((key === 'sleep' || closing) && activeUploads) throw Error('请等待素材上传完成')
+      if (closing && committing.current) return false
+      if (closing && activeUploads) throw Error('请等待素材上传完成')
       if (key === 'sleep') {
-        const keepOpen = () =>
-          !current.current || activeActions.current || resolvingNow.current || committing.current || activeUploads || pendingBp() ||
-          document.querySelector('[data-unsaved=true]:not([inert] *),[data-keep-awake=true]') ||
-          document.querySelector(
-            '.shade[open],.conflict,.editor,.settings,.ss-split,.ss-panel textarea:not(details textarea, .ss-bp textarea:placeholder-shown),.cspl-media-message,input[type=file]:focus',
-          )
+        const keepOpen = () => {
+          if (activeUploads) sleepAfterUpload = true
+          return !current.current || activeActions.current || resolvingNow.current || committing.current || activeUploads || pendingBp() ||
+            document.querySelector('[data-unsaved=true]:not([inert] *),[data-saving-password=true],[data-keep-awake=true]') ||
+            document.querySelector(
+              '.shade[open],.conflict,.editor,.ss-split,.ss-panel textarea:not(details textarea, .ss-bp textarea:placeholder-shown),input[type=file]:focus',
+            )
+        }
         if (keepOpen()) return false
         await flush()
         if (keepOpen() || dirty.current || block.current) return false

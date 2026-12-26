@@ -1,0 +1,188 @@
+import { createHash } from 'node:crypto'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { checkRelease } from '../scripts/check-release.mjs'
+import { PERF_THRESHOLDS } from '../scripts/perf-baseline.mjs'
+
+const { version: current } = JSON.parse(readFileSync('package.json', 'utf8'))
+const version = current.split(/[-+]/)[0]
+const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+const asarSha256 = digest('test asar')
+const installer = `CSPL-Director-${version}-x64.exe`
+const duration = 8 * 3600000
+const guide = readFileSync('docs/v1-execution.md', 'utf8').replaceAll('\r\n', '\n')
+const samples = { startupMs: [2200], feedbackMs: [100], receiptMs: [80], residentMB: [240], trayMB: [150], idleCpu: [1] }
+const run = { platform: 'win32', arch: 'x64', commit, asarSha256, status: 'pass', kind: 'desktop', samples }
+const row = (type: string, data: object, ms = 0) => JSON.stringify({ at: new Date(ms), type, data })
+const startup = row('startup', { ms: 2100, package: true })
+const soakRows = [
+  startup,
+  row('endurance-start', { obs: true }),
+  ...Array.from({ length: 480 }, (_, i) => [
+    row('output', { label: 'matchup', delay: 45, error: '' }, i * 60000),
+    row('soak', { minutes: i + 1, fps: 60, residentMB: 238 }, (i + 1) * 60000),
+  ]).flat(),
+  row('endurance-complete', { elapsed: duration }, duration),
+  row('perf-baseline', { ...run, kind: 'soak', samples: { startupMs: [2100], receiptMs: [45], residentMB: [238] } }, duration),
+]
+const manual = Object.fromEntries(['windows10', 'windows11', 'obs1080p60', 'rehearsal', 'review'].map(
+  key => [key, { passed: true, record: 'review.txt' }]))
+const nsis = { kind: 'nsis', status: 'pass', version, commit, installerSha256: digest('test package'), asarSha256 }
+const manifest = {
+  nsis: 'nsis-evidence.json', desktop: 'desktop.jsonl', soak: 'soak.jsonl', manual,
+}
+let dir: string
+const write = (name: string, content: string) => writeFileSync(join(dir, name), content)
+
+function verify(changes = {}) {
+  write('release-evidence.json', JSON.stringify({ ...manifest, ...changes }))
+  return checkRelease(dir, { version, commit })
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'senn-release-'))
+  write(installer, 'test package')
+  write(manifest.nsis, JSON.stringify(nsis))
+  write('review.txt', 'isolated test record')
+  write('desktop.jsonl', startup + '\n' + row('perf-baseline', run))
+  write('soak.jsonl', soakRows.join('\n'))
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+it('发布指南中的六项上限与实际评估使用相同数值和单位', () => {
+  const limits = [...guide.matchAll(/^\|\s*`(\w+)`\s*\|[^|]+\|\s*(\d+)\s*(ms|MB|%)\s*\|/gm)]
+  expect(limits.map(([, key]) => key).sort()).toEqual(Object.keys(PERF_THRESHOLDS).sort())
+  for (const [, key, value, unit] of limits)
+    expect(PERF_THRESHOLDS[key as keyof typeof PERF_THRESHOLDS]).toMatchObject({ warn: Number(value), unit })
+})
+
+it('指南清单默认全部待验，填入测试数据后能直接交给检查命令', () => {
+  const sample = JSON.parse(guide.match(/```json\n([\s\S]*?)\n```/)?.[1] ?? '{}') as typeof manifest
+  expect(Object.keys(sample).sort()).toEqual(Object.keys(manifest).sort())
+  expect(Object.keys(sample.manual).sort()).toEqual(Object.keys(manual).sort())
+  expect(sample.nsis).toBe(manifest.nsis)
+  write('review.md', 'test review')
+  for (const item of Object.values(sample.manual)) {
+    expect(item.passed).toBe(false)
+    item.passed = true
+  }
+  for (const key of ['desktop', 'soak'] as const) {
+    expect(sample[key]).toBe(key + '/evidence.jsonl')
+    mkdirSync(join(dir, key))
+    write(sample[key], readFileSync(join(dir, manifest[key]), 'utf8'))
+  }
+  expect(verify(sample)).toBe(nsis.installerSha256)
+})
+
+it('只读核对同一构建的安装包、桌面、八小时记录及各项人工验收', () => {
+  expect(verify()).toBe(nsis.installerSha256)
+  expect(readFileSync(join(dir, installer), 'utf8')).toBe('test package')
+  expect(readFileSync(join(dir, 'release-evidence.json'), 'utf8')).toBe(JSON.stringify(manifest))
+})
+
+it('命令行使用当前版本和 Git 提交，拒绝缺证或候选版本', () => {
+  const runCli = () => spawnSync(process.execPath, ['scripts/check-release.mjs', dir], { encoding: 'utf8', timeout: 10000 })
+  expect(runCli().status).toBe(1)
+  write('release-evidence.json', JSON.stringify(manifest))
+  const result = runCli()
+  if (current === version) {
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain(commit)
+    expect(result.stdout).toContain(nsis.installerSha256)
+  } else {
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('正式版本')
+  }
+  const candidate = { ...nsis, version: version + '-rc.1' }
+  write(manifest.nsis, JSON.stringify(candidate))
+  expect(() => checkRelease(dir, candidate)).toThrow(/正式版本/)
+})
+
+it('验收记录拒绝硬链接和越界目录联接', () => {
+  linkSync(join(dir, 'review.txt'), join(dir, 'other.txt'))
+  expect(() => verify()).toThrow(/windows10/)
+  rmSync(join(dir, 'other.txt'))
+  const other = mkdtempSync(join(tmpdir(), 'senn-outside-'))
+  try {
+    writeFileSync(join(other, 'review.txt'), 'external')
+    symlinkSync(other, join(dir, 'alias'), 'junction')
+    const obs1080p60 = { passed: true, record: 'alias/review.txt' }
+    expect(() => verify({ manual: { ...manual, obs1080p60 } })).toThrow(/obs1080p60/)
+  } finally {
+    rmSync(other, { recursive: true, force: true })
+  }
+})
+
+it.each([
+  [{ kind: 'desktop' }, 'NSIS'],
+  [{ status: 'fail' }, 'NSIS'],
+  [{ version: '0.0.0' }, '版本'],
+  [{ commit: 'b'.repeat(40) }, '提交'],
+  [{ installerSha256: digest('other') }, '安装包'],
+  [{ asarSha256: digest('another build') }, 'app.asar'],
+] as const)('复核安装验收输出，手填清单不能覆盖不匹配的记录 %s', (change, reason) => {
+  write(manifest.nsis, JSON.stringify({ ...nsis, ...change }))
+  expect(() => verify({ ...nsis, manual: { ...manual, nsis: { passed: true, record: 'review.txt' } } })).toThrow(reason)
+})
+
+it.each([
+  [{ nsis: 'review.txt' }, 'NSIS'],
+  [{ manual: {} }, 'windows10'],
+  [{ manual: { ...manual, windows10: { passed: false, record: 'review.txt' } } }, 'windows10'],
+  [{ manual: { ...manual, obs1080p60: { passed: true, record: 'missing.txt' } } }, 'obs1080p60'],
+  [{ manual: { ...manual, review: { passed: true, record: 'release-evidence.json' } } }, 'review'],
+  [{ manual: { ...manual, review: { passed: true, record: 'desktop.jsonl' } } }, 'review'],
+  [{ desktop: '../other.jsonl' }, '目录'],
+] as const)('拒绝缺证、越界和版本不匹配的发布材料 %s', (change, reason) => {
+  expect(() => verify(change)).toThrow(reason)
+})
+
+it.each([
+  [{ samples: {} }, 'startupMs'],
+  [{ samples: { ...samples, idleCpu: [] } }, 'idleCpu'],
+  [{ samples: { ...samples, startupMs: [1, null] } }, 'startupMs'],
+  [{ samples: { ...samples, residentMB: [200, 251] } }, '常驻内存'],
+  [{ samples: { ...samples, feedbackMs: [15001] } }, '操作反馈'],
+  [{ kind: 'integration' }, 'desktop'],
+  [{ commit: 'c'.repeat(40) }, '提交'],
+  [{ platform: 'darwin' }, 'Windows x64'],
+  [{ status: 'fail' }, 'desktop'],
+] as const)('按原始样本复算，拒绝非完整桌面验收 %s', (change, reason) => {
+  write('desktop.jsonl', startup + '\n' + row('perf-baseline', { ...run, ...change }))
+  expect(() => verify()).toThrow(reason)
+})
+
+const soakLog = soakRows.join('\n')
+it.each([
+  ['未打包', soakLog.replace('"package":true', '"package":false'), '打包'],
+  ['无起点', soakRows.filter(line => !line.includes('endurance-start')).join('\n'), 'endurance-start'],
+  ['时长不足', soakLog.replace('"elapsed":28800000', '"elapsed":10000'), '8 小时'],
+  ['仅一条采样', [...soakRows.slice(0, 4), ...soakRows.slice(-2)].join('\n'), '采样'],
+  ['采样间隔过长', soakLog.replace('00:02:00', '00:03:20'), '采样'],
+  ['顺序错误', soakLog.replace('"minutes":2,', '"minutes":3,'), '采样'],
+  ['原始内存超标', soakLog.replace('"residentMB":238', '"residentMB":260'), '常驻内存'],
+  ['原始回执超标', soakLog.replace('"delay":45', '"delay":210'), '输出确认'],
+  ['损坏的 JSON', '{\n' + soakLog, 'JSON'],
+])('拒绝稳定性记录中的%s', (_, log, reason) => {
+  write('soak.jsonl', log)
+  expect(() => verify()).toThrow(reason)
+})
+
+it.each([
+  ['遗漏一条回执', soakRows.filter((_, i) => i !== 2).join('\n')],
+  ['回执报错', soakLog.replace('"error":""', '"error":"stopped"')],
+  ['回执无时延', soakLog.replace('"delay":45', '"delay":null')],
+])('连续运行中%s时不能借其他分钟的有效数据放行', (_, log) => {
+  write('soak.jsonl', log)
+  expect(() => verify()).toThrow(/回执/)
+})
+
+it('完整桌面汇总不能掩盖同一份日志里已超标的原始样本', () => {
+  write('desktop.jsonl', row('startup', { package: true, ms: 5000 }) + '\n' + row('perf-baseline', run))
+  expect(() => verify()).toThrow(/启动至可操作/)
+})

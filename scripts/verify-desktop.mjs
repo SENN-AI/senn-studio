@@ -12,9 +12,13 @@ import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import electron from 'electron'
-import { PERF_THRESHOLDS, evaluatePerfMetrics, extractPerfSamples, formatPerfNumber } from './perf-baseline.mjs'
+import { sha256 } from './verify-installer.mjs'
+import {
+  PERF_THRESHOLDS, SOAK_DURATION_MS, SOAK_INTERVAL_MS,
+  evaluatePerfMetrics, extractPerfSamples, formatPerfNumber, parseEvidenceRows,
+} from './perf-baseline.mjs'
 
 export { PERF_THRESHOLDS, evaluatePerfMetrics, extractPerfSamples }
 
@@ -28,23 +32,8 @@ const evidenceRoots = []
 async function readEvidenceRows(folders) {
   const rows = []
   for (const folder of folders) {
-    let content
-    try {
-      content = await readFile(path.join(folder, 'evidence.jsonl'), 'utf8')
-    } catch (error) {
-      if (error && error.code === 'ENOENT') continue
-      throw error
-    }
-    for (const line of content.split('\n')) {
-      const trimmed = line.trim()
-      if (!trimmed) continue
-      try {
-        const row = JSON.parse(trimmed)
-        if (row && typeof row === 'object') rows.push(row)
-      } catch {
-        // 忽略损坏的单行日志，避免一条坏记录阻断基线汇总。
-      }
-    }
+    const file = path.join(folder, 'evidence.jsonl')
+    rows.push(...parseEvidenceRows(await readFile(file, 'utf8'), file))
   }
   return rows
 }
@@ -57,7 +46,7 @@ function perfEvidenceRow(report) {
   }
 }
 
-async function reportPerfBaseline(folders) {
+async function reportPerfBaseline(folders, build) {
   const samples = extractPerfSamples(await readEvidenceRows(folders))
   let report
   try {
@@ -65,9 +54,7 @@ async function reportPerfBaseline(folders) {
   } catch (error) {
     if (error && error.report) {
       console.error(error.report.summary)
-      await appendFile(path.join(root, 'evidence.jsonl'), JSON.stringify(perfEvidenceRow(error.report)) + '\n').catch(
-        () => {},
-      )
+      await appendFile(path.join(root, 'evidence.jsonl'), JSON.stringify(perfEvidenceRow(error.report)) + '\n')
     }
     throw error
   }
@@ -89,7 +76,10 @@ async function reportPerfBaseline(folders) {
     console.warn('[WARN] 性能基线超过发布目标（软告警，不拦截 CI）：' + detail)
   }
   console.log(report.summary)
-  await appendFile(path.join(root, 'evidence.jsonl'), JSON.stringify(perfEvidenceRow(report)) + '\n')
+  const row = perfEvidenceRow(report)
+  const kind = soak ? 'soak' : process.argv.includes('--integration') ? 'integration' : 'desktop'
+  Object.assign(row.data, { kind, platform: process.platform, arch: process.arch, ...build, samples })
+  await appendFile(path.join(root, 'evidence.jsonl'), JSON.stringify(row) + '\n')
   return report
 }
 
@@ -524,17 +514,37 @@ async function pasteSchedule(a) {
   const page = await openOutput()
   await checkLayouts(true)
   await switchTools(a)
+  const publish = w.locator('.publish .primary')
+  // The first visible confirmation is feedback. The second click and output receipt belong to the full operation.
+  await publish.evaluate(button => {
+    button.addEventListener('click', event => {
+      const measure = () => {
+        const dialog = document.querySelector('dialog[open][role=alertdialog]:not([inert]) .decision')
+        if (dialog?.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+          performance.measure('publish-confirmation', { start: event.timeStamp })
+        else requestAnimationFrame(measure)
+      }
+      requestAnimationFrame(measure)
+    }, { once: true, capture: true })
+  })
   const start = performance.now()
-  await w.locator('.publish .primary').click()
+  await publish.click()
+  await w.waitForFunction(() => performance.getEntriesByName('publish-confirmation').length > 0,
+    undefined, { timeout: PERF_THRESHOLDS.feedbackMs.fail })
   await w.getByRole('button', { name: '确认继续' }).click()
   await until(async () => (await monitor()).live.visible, '对阵上屏')
   await ack('UI matchup')
   await page.getByText('星火', { exact: true }).first().waitFor({ timeout: 5000 })
+  const ms = Math.round(performance.now() - start)
+  const feedbackMs = await w.evaluate(() => performance.getEntriesByName('publish-confirmation').at(-1)?.duration)
+  assert(Number.isFinite(feedbackMs) && feedbackMs >= 0, '未采集到首次上屏确认反馈')
   await log('interaction', {
-    ms: Math.round(performance.now() - start),
+    ms,
+    feedbackMs,
     clicks: 2,
     withMaterialConfirmation: true,
   })
+  assert(ms <= PERF_THRESHOLDS.feedbackMs.fail, '包含素材确认的完整上屏超过硬上限')
   const onAir = await monitor()
   await button('计时').click()
   for (const id of ['dark', 'light']) {
@@ -840,12 +850,12 @@ async function endurance(a) {
     await action(name)
     await ack(name)
     if (i === 0) await snapshot(a.app, w, 'soak-' + i)
-    await sleep(60000)
+    await sleep(SOAK_INTERVAL_MS)
     const m = await monitor()
     assert(m.connected === 1 && m.receipt?.signal === m.signal && Date.now() - m.receipt.at < 5000)
     assert.deepEqual(a.errors, [])
     await log('soak', { minutes: ++i, fps: m.receipt.fps, ...(await metrics()) })
-  } while (performance.now() - start < 8 * 3600000)
+  } while (performance.now() - start < SOAK_DURATION_MS)
   await action('emergency')
   await log('endurance-complete', { elapsed: performance.now() - start })
 }
@@ -874,6 +884,11 @@ async function run(test) {
 async function main() {
   soak = process.argv.includes('--soak')
   exe = process.env.CSPL_TEST_EXECUTABLE ? path.resolve(process.env.CSPL_TEST_EXECUTABLE) : ''
+  const asar = exe && path.join(path.dirname(exe), 'resources/app.asar')
+  const build = exe ? {
+    commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim(),
+    asarSha256: sha256(asar),
+  } : null
   root = await fixture()
   console.log('evidence', root)
   obsPort = soak ? Number(process.env.CSPL_TEST_OBS_PORT) : 0
@@ -900,7 +915,8 @@ async function main() {
       await seed(root)
       await run(endurance)
     }
-    await reportPerfBaseline(evidenceRoots)
+    if (build) assert.equal(sha256(asar), build.asarSha256, '验收期间 app.asar 已变更')
+    await reportPerfBaseline(evidenceRoots, build)
     console.log(JSON.stringify({ ok: true, soak, root }))
   })
 }

@@ -1,118 +1,90 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { appearances, defaultAppearance } from '../src/shared/desktop'
 
-const stylesCss = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
-const appearanceCss = readFileSync(new URL('../src/director/appearance.css', import.meta.url), 'utf8');
-const visualSystemDocUrl = new URL('../docs/design/CSPL_VISUAL_SYSTEM.md', import.meta.url);
-const visualSystemDoc = readFileSync(visualSystemDocUrl, 'utf8');
+const read = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
+const broadcast = read('src/styles.css')
+const desktop = read('src/director/appearance.css')
+const spec = read('docs/design/CSPL_VISUAL_SYSTEM.md')
 
-const SPEC = 'CSPL_VISUAL_SYSTEM.md';
-const EXPECTED_BROADCAST_PALETTE = {
-  black: '#080808',
-  deep: '#121212',
-  muted: '#666666',
-  white: '#f2f2f0',
-  orange: '#ff5a00',
-} as const;
-const EXPECTED_SLASH_TILT = '-12deg';
-
-function parseRootTokens(css: string): Record<string, string> {
-  const rootBlock = css.match(/:root\s*\{([^}]*)\}/)?.[1] ?? '';
-  const tokens: Record<string, string> = {};
-  for (const match of rootBlock.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) {
-    tokens[match[1]] = match[2].trim();
-  }
-  return tokens;
+const palette = {
+  black: ['赛事黑', '#080808'],
+  deep: ['深层黑', '#121212'],
+  'tactical-gray': ['战术灰', '#292929'],
+  muted: ['金属灰', '#666666'],
+  white: ['冷白', '#f2f2f0'],
+  'pure-white': ['纯白', '#ffffff'],
+  orange: ['警示橙', '#ff5a00'],
 }
 
-function validateBroadcastVisualContract(css: string): string[] {
-  const tokens = parseRootTokens(css);
-  const errors: string[] = [];
-  for (const [name, expected] of Object.entries(EXPECTED_BROADCAST_PALETTE)) {
-    const actual = tokens[name];
-    if (actual?.toLowerCase() !== expected) {
-      errors.push(`--${name} 应为 ${expected}，实际为 ${actual ?? '缺失'}；请对齐 ${SPEC} 规范色板`);
-    }
-  }
-  for (const selector of ['.slash-mark', '.bp-intro-slashes']) {
-    const rule = css.match(new RegExp(`(?:^|\\n)\\${selector}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
-    if (!rule.includes(`skew(${EXPECTED_SLASH_TILT})`)) {
-      errors.push(`${selector} 应使用 skew(${EXPECTED_SLASH_TILT})；请对齐 ${SPEC} 规范色板`);
-    }
-  }
-  return errors;
+function declarations(css: string, selector: string) {
+  const matches = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  const rules = matches.filter(([, name]) => name.trim() === selector).map(([, , body]) => body)
+  return Object.fromEntries(rules.flatMap(body =>
+    [...body.matchAll(/([\w-]+)\s*:\s*([^;]+)/g)].map(([, key, value]) => [key, value.trim()])))
 }
 
-function assertBroadcastVisualContract(css: string): void {
-  const errors = validateBroadcastVisualContract(css);
-  if (errors.length > 0) {
-    throw new Error(`广播视觉 token 不符合规范：${errors.join('；')}`);
+function validatePalette(css: string, doc: string) {
+  const tokens = declarations(css, ':root')
+  const rows = [...doc.matchAll(/^\|\s*([^|]+?)\s*\|\s*`(#[a-f\d]{6})`\s*\|/gim)]
+  const errors: string[] = []
+  for (const [token, [role, value]] of Object.entries(palette)) {
+    const colors = rows.filter(([, name]) => name === role).map(([, , hex]) => hex.toLowerCase())
+    if (colors.length !== 1 || colors[0] !== value || tokens['--' + token]?.toLowerCase() !== value)
+      errors.push(`CSPL_VISUAL_SYSTEM.md 规范色板「${role}」与 :root --${token} 应为 ${value}`)
+  }
+  return errors
+}
+
+function checkGeometry(css: string) {
+  for (const selector of ['.slash-mark', '.bp-intro-slashes', '.holding-ticker-set b']) {
+    if (declarations(css, selector).transform !== 'skew(-12deg)')
+      throw Error(`CSPL_VISUAL_SYSTEM.md 斜线角度偏移：${selector}`)
+  }
+  if (!/^[12]px\s+solid\s+/.test(declarations(css, '.graphic::before').border))
+    throw Error('CSPL_VISUAL_SYSTEM.md 战术外框须使用 1 或 2 px 细线')
+}
+
+function checkDesktop(css: string) {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const key of Object.keys(palette)) {
+    if (new RegExp(`--${key}\\s*:|var\\(\\s*--${key}\\s*[,)]`).test(text))
+      throw Error(`桌面外观请使用独立变量，不能覆盖或引用播出色 --${key}`)
+  }
+  for (const theme of appearances) {
+    const selector = theme === defaultAppearance ? '.director' : `.director[data-appearance=${theme}]`
+    if (declarations(text, selector)['--ui-scheme'] !== theme) throw Error(`桌面主题缺失：${theme}`)
   }
 }
 
-describe('CSPL 广播视觉 token 契约', () => {
-  it('将核心广播色板 token 对齐到 CSPL_VISUAL_SYSTEM.md 主色板', () => {
-    const tokens = parseRootTokens(stylesCss);
+describe('CSPL 广播视觉契约', () => {
+  it('七种标准色在规范和播出根样式中一致，允许自定义赛事覆盖局部颜色', () => {
+    expect(validatePalette(broadcast, spec)).toEqual([])
+    expect(validatePalette(broadcast + '\n.custom-brand { --orange: #00aa88; }', spec)).toEqual([])
+  })
 
-    expect(tokens.black).toBe(EXPECTED_BROADCAST_PALETTE.black);
-    expect(tokens.deep).toBe(EXPECTED_BROADCAST_PALETTE.deep);
-    expect(tokens.muted).toBe(EXPECTED_BROADCAST_PALETTE.muted);
-    expect(tokens.white).toBe(EXPECTED_BROADCAST_PALETTE.white);
-    expect(tokens.orange).toBe(EXPECTED_BROADCAST_PALETTE.orange);
-    expect(() => assertBroadcastVisualContract(stylesCss)).not.toThrow();
-  });
-
-  it('统一广播斜线符号的倾斜角度为规范要求的 12 度', () => {
-    const slashMark = stylesCss.match(/(?:^|\n)\.slash-mark\s*\{([^}]*)\}/)?.[1] ?? '';
-    const introSlashes = stylesCss.match(/(?:^|\n)\.bp-intro-slashes\s*\{([^}]*)\}/)?.[1] ?? '';
-
-    expect(slashMark).toMatch(/transform:\s*skew\(-12deg\)/);
-    expect(introSlashes).toMatch(/transform:\s*skew\(-12deg\)/);
-  });
-
-  it('声明桌面控制台两套外观由 appearance.css 独立维护且不复用播出色板', () => {
-    expect(appearanceCss).toMatch(/The desktop palette stops at the controls\. Broadcast artwork owns its own colors\./);
-    expect(appearanceCss).toMatch(/\.director\s*\{[^}]*--ui-scheme:\s*dark;/);
-    expect(appearanceCss).toMatch(/\.director\[data-appearance=light\]\s*\{[^}]*--ui-scheme:\s*light;/);
-    expect(appearanceCss).not.toMatch(/--(?:black|deep|muted|white|orange)\s*:/);
-    expect(appearanceCss).not.toContain('var(--orange)');
-  });
-
-  it('文档作用域限定为播出画面与平面物料，并保留可解析的相对链接', () => {
-    expect(visualSystemDoc).toContain('OBS 播出画面模板');
-    expect(visualSystemDoc).toContain('平面视觉物料');
-    expect(visualSystemDoc).toContain('src/director/appearance.css');
-    expect(visualSystemDoc).toContain('brand.custom');
-
-    const relativeLinks = Array.from(visualSystemDoc.matchAll(/\[[^\]]*\]\(([^)]+)\)/g))
-      .map((match) => match[1].trim())
-      .filter((target) => !/^(?:https?:|mailto:|#)/.test(target));
-    for (const target of relativeLinks) {
-      const [path] = target.split('#');
-      expect(existsSync(new URL(path, visualSystemDocUrl))).toBe(true);
+  it.each(Object.entries(palette))('规范或样式单独改动 --%s 时能定位错误', (name, [role, value]) => {
+    const changedCss = broadcast.replace(new RegExp(`--${name}\\s*:\\s*${value}`, 'i'), `--${name}: #00ff00`)
+    const changedDoc = spec.replace(new RegExp(value, 'i'), '#00ff00')
+    for (const errors of [validatePalette(changedCss, spec), validatePalette(broadcast, changedDoc)]) {
+      expect(errors).toHaveLength(1)
+      expect(errors[0]).toContain(`CSPL_VISUAL_SYSTEM.md 规范色板「${role}」与 :root --${name}`)
     }
-  });
+  })
 
-  it('被篡改的橙色值会报错并提示对齐 CSPL_VISUAL_SYSTEM.md 规范色板', () => {
-    const tampered = stylesCss.replace(/--orange\s*:\s*#ff5a00/i, '--orange: #00ff00');
+  it('检查实际斜线和边框声明，注释不算样式', () => {
+    checkGeometry(broadcast)
+    expect(() => checkGeometry(broadcast.replace('skew(-12deg)', 'skew(-18deg) /* skew(-12deg) */'))).toThrow(/斜线/)
+    expect(() => checkGeometry(broadcast.replace(/(\.graphic::before\s*\{[^}]*border:\s*)1px/, '$1 4px'))).toThrow(/外框/)
+  })
 
-    expect(tampered).not.toBe(stylesCss);
-    expect(() => assertBroadcastVisualContract(tampered)).toThrow(/CSPL_VISUAL_SYSTEM\.md/);
-    expect(() => assertBroadcastVisualContract(tampered)).toThrow(/规范色板/);
-  });
-
-  it('退回旧色值或篡改斜线角度时同样报错', () => {
-    const driftedColors = stylesCss
-      .replace(/--deep\s*:\s*#121212/i, '--deep: #111')
-      .replace(/--muted\s*:\s*#666666/i, '--muted: #777')
-      .replace(/--white\s*:\s*#f2f2f0/i, '--white: #f1f1ee');
-    const driftedTilt = stylesCss.replace(/skew\(-12deg\)/g, 'skew(-18deg)');
-
-    expect(driftedColors).not.toBe(stylesCss);
-    expect(driftedTilt).not.toBe(stylesCss);
-    expect(validateBroadcastVisualContract(driftedColors).join(' ')).toMatch(/--deep/);
-    expect(validateBroadcastVisualContract(driftedColors).join(' ')).toMatch(/--muted/);
-    expect(validateBroadcastVisualContract(driftedColors).join(' ')).toMatch(/--white/);
-    expect(() => assertBroadcastVisualContract(driftedTilt)).toThrow(/CSPL_VISUAL_SYSTEM\.md/);
-  });
-});
+  it('桌面主题不读写播出颜色，不依赖注释内容', () => {
+    expect(appearances).toEqual(['dark', 'light'])
+    expect(defaultAppearance).toBe('dark')
+    checkDesktop(desktop)
+    checkDesktop(desktop.replace(/\/\*[\s\S]*?\*\//g, ''))
+    expect(() => checkDesktop(desktop + '\n.director { --white: blue }')).toThrow(/--white/)
+    expect(() => checkDesktop(desktop + '\n.director { color: var( --orange, red) }')).toThrow(/--orange/)
+    expect(() => checkDesktop(desktop.replace('--ui-scheme: light', '--ui-scheme: dark'))).toThrow(/light/)
+  })
+})

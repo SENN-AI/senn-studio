@@ -2,37 +2,26 @@
 
 ## 隔离开发
 
-在 Windows x64 或 Mac 安装 Git、Node.js 22.12+（推荐 24）与 npm。两台机器各自克隆同一开发分支，在仓库根目录执行以下命令。Apple 芯片使用 arm64 Node，Intel 使用 x64。用 `node -p "process.platform + ' ' + process.arch"` 核对。
+按[源码与验证](README.md#源码与验证)在各机克隆同一分支，使用对应架构的 Node.js。可用 `node -p "process.platform + ' ' + process.arch"` 核对。新克隆、更换架构或锁文件变更后运行 `node senn setup`，不要跨设备复制依赖、构建目录、个人配置或工作库。
 
-```sh
-node senn setup
-node senn dev
-```
+`node senn dev` 每次分配临时库与独立端口。要保留开发库，设定独立绝对路径 `CSPL_INSTALL_ROOT` 和空闲的非 3190 端口 `PORT` 后运行 `npm run dev`。禁止多服务共写同一库。
 
-新克隆、更换架构或锁文件变更后重新执行 `node senn setup`。请勿跨设备复制 node_modules、构建目录、个人配置或工作库。
-
-`dev` 使用系统临时目录中的新库和独立端口，不作为长期资料。要保留开发库，同时指定独立的绝对路径 `CSPL_INSTALL_ROOT` 与空闲的非 3190 端口 `PORT` 后运行 `npm run dev`。勿让多个服务写入同一目录。
-
-修改 OBS 播出模板或 CSPL 赛事包装视觉时，先完整阅读[视觉规范](docs/design/CSPL_VISUAL_SYSTEM.md)。桌面控制台提供暗黑（默认，`dark`）与浅白（`light`）两套外观，统一继承简洁圆角左轨排版，在「设置 → 外观与包装」切换，见 `src/director/appearance.css`，不影响 OBS 播出画面与声音。
+修改包装或控制台前参阅[设计与资料约定](AGENTS.md)。
 
 ## 分支与会话
 
-按[协作约定](AGENTS.md#codex-与-github-协作)核对工作区与相关 Issue、PR。新功能先执行 `git fetch origin`，从最新的 `origin/master` 建分支。续做已有功能时沿用原分支。日常在同一工作树串行开发，独立并行时才另建工作树并隔离资料库和端口。
+- 按[协作约定](AGENTS.md#codex-与-github-协作)串行开发，每个工作树只设一名写入者。仅独立并行或隔离验收时另建工作树，分开资料库和端口。依赖前一项的开发等其合并后开始。
+- 新功能先 `git fetch origin`，核对本地改动，从最新 `origin/master` 创建 `feature/<主题>` 或 `fix/<主题>`。无法核实主线时说明原因。
+- 合并前复核最新主线、冲突与当前提交的 CI。合并后再次 `git fetch origin` 核实结果。工作区干净才切回 `master`，用 `git merge --ff-only origin/master` 快进。若已分叉，保留双方提交并报告。
 
 ## 提交前检查
 
-```sh
-node senn check
-```
+在图形桌面登录会话运行 `node senn check`，按终端输出保存验收证据。涉及真实播出时用独立 OBS 场景核对尺寸、动画和录制音轨。
 
-在登录图形桌面的用户会话执行。命令组成、隔离资料库和验收证据目录以 `senn.js`、`package.json` 和脚本输出为准。
+Mac 首次验收另测赛程粘贴、⌘Z 撤销和输出页，从菜单栏或 Dock 重开收起的主台，退出后确认端口释放。密钥验收需可用的登录钥匙串。
 
-Mac 首次验收时，确认导播台能粘贴赛程、⌘Z 撤销，打开终端给出的输出地址并核对画面。用菜单栏或 Dock 重新打开收起的主台，用「设置 → 退出」退出，确认端口释放，再跑上述检查。涉及密钥的验收需要可用的登录钥匙串。手机遥控默认关闭，[自动证书和专项演练](docs/operator/REMOTE.md)使用 Windows 网络配置与测试工具，不是 Mac 本地开发的前提。
-
-Windows x64 的 `node senn pack` 在 `releases/` 下独立打包，不发布。`npm run dist:win` 保留原输出路径。`npm run test:soak` 运行八小时稳定性测试。涉及真实播出时，用单独的 OBS 场景检查输出尺寸、动画和音频录制轨道。
-
-请勿提交比赛资料、上传素材、导出文件、个人配置、访问令牌、构建产物或本地验收记录。新增素材请说明来源与许可。
+按需查看[手机遥控的 Windows 专项验收](docs/operator/REMOTE.md#隔离验收)、[本机打包](releases/README.md)和[正式发布检查](docs/v1-execution.md#本地核验)。
 
 ## Issue 与 Pull Request
 
-报告问题时提供复现步骤、预期结果、实际结果、系统和 Node.js 版本。安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。每个 PR 尽量聚焦一个主题，说明对控制台、播出画面和已有资料的影响，并补充对应测试和使用说明。
+Issue 写明目标和验收条件。缺陷按[模板](.github/ISSUE_TEMPLATE/bug_report.yml)提供复现信息，安全问题按[安全政策](SECURITY.md)私下报告。每个 PR 聚焦一个主题，按[模板](.github/pull_request_template.md)关联 Issue，补齐测试和使用说明。

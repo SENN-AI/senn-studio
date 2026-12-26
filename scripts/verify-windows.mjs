@@ -78,6 +78,90 @@ async function editDuringReload(app, page, other) {
   await field.waitFor({ state: 'detached' })
 }
 
+// Let the real server commit, then hold its first PUT response while both windows keep working.
+async function whileReplyPending(page, write, edit) {
+  const network = await page.context().newCDPSession(page)
+  let held
+  const forwards = []
+  network.on('Fetch.requestPaused', request => {
+    if (!held && request.request.method === 'PUT') held = request
+    else forwards.push(network.send('Fetch.continueRequest', { requestId: request.requestId }))
+  })
+  try {
+    await network.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/studio', requestStage: 'Response' }] })
+    await write()
+    await until(() => held, '等待本机保存回包')
+    assert.equal(held.responseStatusCode, 200)
+    await edit()
+  } finally {
+    if (held) await network.send('Fetch.continueRequest', { requestId: held.requestId })
+    await network.send('Fetch.disable')
+    await Promise.all(forwards)
+    await network.detach()
+  }
+}
+
+export async function delayedDrafts({ w, monitor, call, log }, editor) {
+  const stage = w.getByLabel('阶段', { exact: true })
+  const time = editor.getByLabel('时间', { exact: true })
+  const button = (page, name) => page.getByRole('button', { name, exact: true })
+  const current = async () => (await call('studio')).studio.book.events[0]
+  const read = async () => {
+    const event = await current()
+    return event.matches.find(m => m.id === event.currentId)
+  }
+  const before = await monitor()
+  const original = await read()
+  const count = (await current()).matches.length
+  await whileReplyPending(w, () => stage.fill('第一笔已落盘'), async () => {
+    await stage.fill('回包前继续输入')
+    await time.fill('16:11')
+    await until(async () => (await read()).time === '16:11', '另一窗口保存时间')
+    assert.equal((await read()).stage, '第一笔已落盘')
+    await w.locator('.save-label[data-saving=true]').waitFor()
+  })
+  await until(async () => (await read()).stage === '回包前继续输入', '后续输入独立落盘')
+  await w.locator('.save-label[data-saving=false]').waitFor()
+  assert.equal((await read()).time, '16:11')
+  const offline = route => route.request().method() === 'PUT' ? route.abort() : route.continue()
+  await w.route('**/api/studio', offline)
+  try {
+    await stage.fill('重试后保留')
+    await button(w, '重试保存').waitFor()
+    assert.equal(await stage.inputValue(), '重试后保留')
+    assert.equal((await read()).stage, '回包前继续输入')
+  } finally {
+    await w.unroute('**/api/studio', offline)
+  }
+  await button(w, '重试保存').click()
+  await until(async () => (await read()).stage === '重试后保留', '失败后重试保存')
+  await button(w, '导赛程').click()
+  const field = w.locator('.ss-split textarea')
+  await field.fill('2026-12-12 19:45 星火 vs 北辰 BO3')
+  await whileReplyPending(w, () => button(w, '合并 1 场').click(), async () => {
+    assert.equal((await current()).matches.length, count + 1)
+    await time.fill('16:12')
+    await until(async () => (await read()).time === '16:12', '导入回包前另一窗口保存')
+  })
+  await field.waitFor({ state: 'detached' })
+  assert.equal(await w.getByLabel('时间', { exact: true }).inputValue(), '19:45')
+  await until(async () => (await w.locator('#tab-' + original.id + ' time').textContent()) === '16:12', '导入保留另窗时间')
+  assert.equal((await current()).currentId, original.id)
+  await button(w, '撤销').click()
+  await until(async () => (await current()).matches.length === count, '单次撤销整批导入')
+  assert.equal((await read()).time, '16:12')
+  for (const expected of ['回包前继续输入', '第一笔已落盘', original.stage]) {
+    await button(w, '撤销').click()
+    await until(async () => (await read()).stage === expected, '按顺序撤销本窗编辑')
+  }
+  for (const expected of ['16:11', original.time]) {
+    await button(editor, '撤销').click()
+    await until(async () => (await read()).time === expected, '独立撤销编辑窗时间')
+  }
+  assert.deepEqual((await monitor()).live, before.live)
+  await log('delayed-drafts', { save: true, retry: true, import: true, undo: true, liveUnchanged: true })
+}
+
 export async function windows(a) {
   const { app, w, call, log } = a
   await w.getByRole('button', { name: '赛程', exact: true }).click()
@@ -87,6 +171,7 @@ export async function windows(a) {
   const stage = (page) => page.getByLabel('阶段', { exact: true })
   await stage(editor).waitFor()
   await stage(w).waitFor()
+  await delayedDrafts(a, editor)
   await editor.getByLabel('时间', { exact: true }).fill('16:02')
   await stage(w).fill('第一阶段')
   const read = async () => {

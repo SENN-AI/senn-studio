@@ -28,7 +28,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 /* Today matches */
 .today-screen { background: radial-gradient(circle at 76% 16%, rgba(95,95,91,.23), transparent 24%), radial-gradient(ellipse at 65% 31%, rgba(76,76,74,.18), transparent 35%), linear-gradient(180deg, #101010, #060606 72%); }
-.today-screen::after { animation: today-ambient-drift 24s ease-in-out infinite alternate; }
+/* The grid is white on black. Normal alpha preserves it without blending the entire animated surface each frame. */
+.today-screen::after { mix-blend-mode: normal; animation: today-ambient-drift 24s ease-in-out infinite alternate; }
 .today-screen .graphic-header { position: absolute; top: 7.4%; left: 6.8%; right: 7%; display: flex; justify-content: space-between; align-items: flex-start; z-index: 2; }
 .today-screen .english-title { display: block; margin-top: 14px; color: #8c8c88; letter-spacing: .26em; font-size: clamp(14px, 1.1vw, 23px); }
 .today-cards { position: absolute; left: 7%; right: 7%; top: 33%; bottom: 11%; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 24px; z-index: 2; }

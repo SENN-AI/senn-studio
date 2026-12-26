@@ -1498,7 +1498,7 @@ function HoldingVideoStage({ videos, muted }: { videos: HoldingVideo[]; muted: b
   </div>;
 }
 
-const holdingSource = '/holding/cspl-holding-bg.jpg';
+export const holdingSource = '/holding/cspl-holding-bg.jpg';
 
 // Only the hidden strokes need a fill. Sample the unobstructed vertical of the L
 // at the same height, preserving the wear gradient without repainting the master.

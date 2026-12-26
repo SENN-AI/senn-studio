@@ -303,6 +303,48 @@ export async function waitForRenderers(a, roles) {
   }, '等待控制台渲染进程变为 ' + (roles.join('、') || '零个'))
 }
 
+// Use the last, isolated holding fixture. Keep the normal desktop/tray samples independent of this stress case.
+export async function verifyLargeHistory(a) {
+  const { app, w, call, log } = a
+  const { studio, revision } = await call('studio')
+  const event = studio.book.events[0]
+  const match = event.matches.find(item => item.id === event.currentId)
+  for (let i = 0; i < 64; ++i)
+    event.matches.push({ ...match, id: 'history-' + i, stage: '分组 ' + i })
+  const count = 20
+  assert(JSON.stringify(studio).length * count * 2 > 2_000_000, '赛程不足以复现重复撤销快照超限')
+  await call('studio', { studio, revision }, 'PUT')
+  const stage = page => page.getByLabel('阶段', { exact: true })
+  const readStage = async () => {
+    const saved = (await call('studio')).studio.book.events[0]
+    return saved.matches.find(item => item.id === match.id).stage
+  }
+  async function openEditor() {
+    await w.getByRole('button', { name: '独立窗口' }).click()
+    const page = await until(() => app.windows().find(p => !p.isClosed() && p.url().includes('editor=1')), '大赛程编辑窗')
+    page.setDefaultTimeout(8000)
+    await stage(page).waitFor()
+    return page
+  }
+  await w.getByRole('button', { name: '赛程', exact: true }).click()
+  const editor = await openEditor()
+  for (let i = 0; i < count; i++) await stage(editor).fill('测试阶段 ' + i)
+  await until(async () => await readStage() === '测试阶段 ' + (count - 1), '大赛程保存')
+  const before = await waitForRenderers(a, ['main', 'editor'])
+  const win = await app.browserWindow(editor)
+  await win.evaluate(window => window.close())
+  await win.dispose()
+  await until(() => editor.isClosed(), '大赛程编辑窗应能休眠')
+  const after = await waitForRenderers(a, ['main'])
+  const resumed = await openEditor()
+  for (let i = count - 1; i >= 0; --i) {
+    assert.equal(await stage(resumed).inputValue(), '测试阶段 ' + i)
+    await resumed.getByRole('button', { name: '撤销', exact: true }).click()
+  }
+  await until(async () => await readStage() === match.stage, '重开后逐次撤销回原阶段')
+  await log('large-history', { count, before, after })
+}
+
 export async function reopenMain(a, ready = '.live-grid') {
   const { app } = a
   await app.evaluate(({ app }) => app.emit(process.platform === 'darwin' ? 'activate' : 'second-instance'))

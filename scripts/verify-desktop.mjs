@@ -2,7 +2,7 @@ import { createBpImportExample } from '../src/shared/bp-import.ts'
 import { eventMaps } from '../src/season/model.ts'
 import { seedHolding, verifyHoldingArt } from './verify-holding-art.mjs'
 import { isolation } from './verify-isolation.mjs'
-import { windows, shortcuts, tray } from './verify-windows.mjs'
+import { windows, shortcuts, tray, verifyLargeHistory } from './verify-windows.mjs'
 import { verifyExportSleep } from './verify-export-sleep.mjs'
 import { interlocks, damagedSecret, cueDuringSave } from './verify-interlocks.mjs'
 import { runAcceptance } from './desktop-lifecycle.mjs'
@@ -936,7 +936,10 @@ async function main() {
       await run('integration', integration)
       root = await fixture()
       await seedHolding(root)
-      await run('holding', a => verifyHoldingArt(a, root))
+      await run('holding', async a => {
+        await verifyHoldingArt(a, root)
+        await verifyLargeHistory(a)
+      })
       if (!process.argv.includes('--integration')) await readFile(path.join(previous, 'data/state.json'))
     } else {
       await seed(root)

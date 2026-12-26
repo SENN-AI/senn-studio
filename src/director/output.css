@@ -12,6 +12,12 @@
 .holding-zero{color:#fff;font:700 34px var(--font-cn);text-align:center}
 #holding-video-host{position:absolute;inset:0}
 .program .air-stage:has(.off-air){background:transparent}
+/* Use one mask per static layer on live cuts. Still exports use the original SVG. */
+:is(.program,.director) .holding-storm{mask-image:url('./holding-storm.png')}
+:is(.program,.director) .holding-wordmark{clip-path:none}
+:is(.program,.director) .holding-wordmark svg{mask-image:url('./holding-ink.png')}
+:is(.program,.director) :is(.holding-season,.holding-print){display:none}
+:is(.program,.director) .holding-figures{mask-image:url('./holding-foreground.png')}
 .capture *{animation:none!important;transition:none!important}
 .capture .graphic{width:1920px;height:1080px}
 

@@ -1310,7 +1310,15 @@ app.use((error, _req, res, _next) => {
 if (!legacy) {
   app.get('/render/live',(_req,res)=>res.sendFile(path.join(dist,'output.html')));
   app.get('/studio',(_req,res)=>res.sendFile(path.join(dist,'index.html')));
-  app.use(express.static(dist,{index:false}));
+  app.use(express.static(dist, {
+    index: false,
+    setHeaders(res, file) {
+      // Only Vite's fingerprinted masks and fonts. Never persist event media or live state.
+      if (path.dirname(file) === path.join(dist, 'ui') &&
+          /^(?:holding-(?:storm|ink|foreground)-[\w-]+\.png|[\w-]+-[\w-]{8}\.woff2)$/.test(path.basename(file)))
+        res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
+    },
+  }));
 } else if (dev) {
   const { createServer } = await import('vite');
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'spa' });

@@ -415,6 +415,36 @@ describe('离线 Chromium 真实解码与控制台交互', () => {
     await page.waitForFunction(key => studio.status?.channels[key]?.state === 'playing', kind);
   }
 
+  it('输出页只预备一次本地静音数据，解码后释放，不预播歌单或改变冷启动状态', async () => {
+    const probe = await page.evaluateHandle(() => {
+      const observations = { requests: [] as string[], play: 0, ready: 0, released: [] as string[] };
+      const original = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!;
+      const play = HTMLMediaElement.prototype.play;
+      const revoke = URL.revokeObjectURL;
+      Object.defineProperty(HTMLMediaElement.prototype, 'src', {
+        ...original,
+        set(this: HTMLMediaElement, url: string) {
+          observations.requests.push(url);
+          this.addEventListener('canplay', () => { if (this.paused && this.muted) observations.ready++; }, { once: true });
+          original.set!.call(this, url);
+        },
+      });
+      HTMLMediaElement.prototype.play = function () { observations.play++; return play.call(this); };
+      URL.revokeObjectURL = url => { observations.released.push(url); revoke.call(URL, url); };
+      return observations;
+    });
+    await mount();
+    await page.evaluate(() => studio.render());
+    await page.waitForFunction(p => p.released.length > 0, probe, { timeout: 4000 });
+    const result = await probe.jsonValue();
+    expect(result.requests).toEqual([expect.stringMatching(/^blob:/)]);
+    expect(result.released).toEqual(result.requests);
+    expect(result).toMatchObject({ play: 0, ready: 1 });
+    expect(await page.evaluate(() => studio.status)).toMatchObject({ muted: true, cold: true, channels: {} });
+    await send('bp');
+    await playing('bp');
+  }, 15000);
+
   it('冷启动静音，旧命令和连按不重播，显式重播生效，紧急停止取消淡出与轮播', async () => {
     await mount();
     expect(await page.evaluate(() => studio.status)).toMatchObject({ muted: true, channels: {} });

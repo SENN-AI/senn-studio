@@ -4,7 +4,7 @@ import { actionContext, appendUploads, immediateStop, mixerContext, usesSyncedOu
 import type { MediaStatus, MediaCommand, Channel, Track } from '../media/model'
 import type { BroadcastStatus } from '../broadcast/model'
 import { prepareImageForUpload } from '../shared/image-upload'
-import { combineStudio } from '../shared/reconcile.mjs'
+import { combineStudio, shareSnapshot } from '../shared/reconcile.mjs'
 import { createSerialTaskQueue } from '../shared/save-queue'
 import type { Appearance, DesktopBridge, LocalSettings, Question } from '../shared/desktop'
 import { useQuestion } from './Dialogs'
@@ -317,7 +317,13 @@ export function useDirector(
       const info = await api<Monitor>('monitor?scene=' + encodeURIComponent(target))
       if (seq !== requestSeq.current) return
       actionEpoch.current = Math.max(actionEpoch.current, info.epoch)
-      update(info)
+      // Receipt timestamps change every poll. Keep the preview inputs stable
+      // unless a picture, playback phase or clock value actually changed.
+      update(previous => previous ? {
+        ...info,
+        live: shareSnapshot(previous.live, info.live),
+        clock: shareSnapshot(previous.clock, info.clock),
+      } : info)
       const released = held.current && !document.querySelector('[data-unsaved=true]')
       if (!current.current || (!dirty.current && (version.current < info.revision || released))) await reload(false, seq)
       if (seq === requestSeq.current) connect(true)
@@ -360,12 +366,13 @@ export function useDirector(
   }
   function acceptWrite(sent: Snapshot, next: Snapshot, imported?: Studio) {
     const latest = current.current!
-    const accepted = forEditor(next)
+    const persisted = { ...next, studio: shareSnapshot(imported ?? sent.studio, next.studio) }
+    const accepted = forEditor(persisted)
     if (held.current?.removed) throw Error('原赛事已移除，无法保存。请先复制输入再载入最新草稿。')
     // Advance the persisted base only after merging edits made while the request was in flight.
     const studio = latest === sent ? accepted.studio : mergeDraft(sent.studio, latest.studio, accepted)
     if (imported) remember(sent.studio, imported)
-    savedBase.current = next
+    savedBase.current = persisted
     dirty.current = studio !== accepted.studio
     mark(dirty.current)
     resolveAt.current = undefined

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { PNG } from 'pngjs'
 import { migrate, scene } from '../src/director/model.ts'
 import { createReadyState } from '../tests/fixtures.ts'
@@ -75,6 +76,11 @@ AgAFEKwAGAAYWC/0AAiABDNfrXJPlYAAHFO7a5G7j7OBALeK94EB8YIBePCBAw==
 export async function verifyHoldingArt(a, root) {
   const { w, call, action, ack, log } = a
   const page = await a.openOutput()
+  for (const path of ['/render/live', '/assets/teal.png']) {
+    const response = await page.request.get(a.origin + path)
+    assert.equal(response.status(), 200)
+    assert.equal(response.headers()['cache-control'], 'no-store', path)
+  }
   async function output(label, mode) {
     const bytes = await page.screenshot({ path: join(root, label + '.png') })
     await log('holding-output', { label, ...holdingPixels(bytes, mode) })
@@ -182,6 +188,7 @@ export async function verifyHoldingArt(a, root) {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   })
   await output('holding-default', 'default')
+  for (const layer of layers) await verifyMask(page, log, layer)
   await capture('default')
   await captureWithSlowAsset('default', '/holding/cspl-holding-masks.svg')
 
@@ -201,4 +208,68 @@ export async function verifyHoldingArt(a, root) {
   await page.locator('#holding-video-host video').waitFor({ state: 'detached' })
   await output('holding-stopped', 'default')
   await action('emergency')
+}
+
+// Rebuild from the designer's SVG in the same browser used for pixel checks.
+// After editing the SVG: node --import tsx scripts/verify-holding-art.mjs --write-mask
+const layers = [
+  { name: 'storm', ids: ['storm'], selector: '.holding-storm' },
+  { name: 'ink', ids: ['wordmark', 'season'], selector: '.holding-wordmark svg' },
+  { name: 'foreground', ids: ['print', 'figures'], selector: '.holding-figures' },
+]
+
+async function renderMask(page, ids) {
+  const svg = await readFile(new URL('../public/holding/cspl-holding-masks.svg', import.meta.url), 'utf8')
+  const png = await page.evaluate(async ({ source, ids }) => {
+    const url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml' }))
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = 1920
+      canvas.height = 1080
+      for (const id of ids) {
+        const image = new Image()
+        image.src = url + '#' + id
+        await image.decode()
+        canvas.getContext('2d').drawImage(image, 0, 0)
+      }
+      return canvas.toDataURL('image/png').split(',')[1]
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }, { source: svg, ids })
+  return PNG.sync.read(Buffer.from(png, 'base64'))
+}
+
+async function verifyMask(page, log, { name, ids, selector }) {
+  const expected = await renderMask(page, ids)
+  const mask = await page.locator(selector).evaluate(el => getComputedStyle(el).maskImage)
+  const url = /^url\("(.+\.png)"\)$/.exec(mask)?.[1]
+  assert(url && new URL(url).origin === new URL(page.url()).origin, '输出页未使用本地遮罩 ' + name)
+  const response = await page.request.get(url)
+  assert.match(response.headers()['cache-control'], /private.*immutable/)
+  const actual = PNG.sync.read(await response.body())
+  assert.equal(actual.width, 1920)
+  assert.equal(actual.height, 1080)
+  assert.equal(actual.data.length, expected.data.length)
+  let difference = 0
+  for (let i = 3; i < actual.data.length; i += 4)
+    difference += Math.abs(actual.data[i] - expected.data[i])
+  const mean = difference / (actual.width * actual.height)
+  await log('holding-mask', { name, mean })
+  assert(mean < 0.5, '中场遮罩与 SVG 不一致，请重新生成 ' + name)
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url && process.argv.includes('--write-mask')) {
+  const { chromium } = await import('playwright')
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ offline: true })
+    for (const { name, ids } of layers) {
+      const image = await renderMask(page, ids)
+      assert(image.data.some((byte, i) => i % 4 === 3 && byte > 240), '空遮罩 ' + name)
+      await writeFile(new URL('../src/director/holding-' + name + '.png', import.meta.url), PNG.sync.write(image))
+    }
+  } finally {
+    await browser.close()
+  }
 }

@@ -74,6 +74,54 @@ export async function until(check, label, ms = 9000) {
   }
   throw Error('超时 ' + label)
 }
+
+export function publishWindowState(handle) {
+  return handle.evaluate(win => ({
+    visible: win.isVisible(), focused: win.isFocused(), minimized: win.isMinimized(),
+    throttling: win.webContents.getBackgroundThrottling(), bounds: win.getBounds(),
+  }))
+}
+
+// Quiet acceptance windows can report document.visibilityState === 'visible' even
+// while hidden. The preceding layout checks can also leave a monitor-sized window
+// larger than the actual display. Only expose the desk for the timed interaction.
+export async function withPublishWindow({ app, w }, verify) {
+  const handle = await app.browserWindow(w)
+  const inspect = () => publishWindowState(handle)
+  const previous = await inspect()
+  await withCleanup(async () => {
+    const area = await app.evaluate(({ screen }, bounds) => screen.getDisplayMatching(bounds).workArea, previous.bounds)
+    await handle.evaluate((win, area) => {
+      if (win.isMinimized()) win.restore()
+      if (!win.isVisible()) {
+        const [width, height] = win.getSize()
+        win.setSize(Math.min(width, area.width), Math.min(height, area.height))
+        win.center()
+        win.show()
+        win.focus()
+      }
+      win.webContents.setBackgroundThrottling(true)
+    }, area)
+    await until(async () => {
+      const state = await inspect()
+      return state.visible && !state.minimized && (previous.visible || state.focused)
+    }, '上屏验收主台显示')
+    await verify(inspect, previous)
+  }, async () => {
+    try {
+      await handle.evaluate((win, state) => {
+        win.webContents.setBackgroundThrottling(state.throttling)
+        if (!state.visible) {
+          win.hide()
+          win.setBounds(state.bounds)
+        }
+        if (state.minimized) win.minimize()
+      }, previous)
+    } finally {
+      await handle.dispose()
+    }
+  })
+}
 export function startDesktop(root, port, exe) {
   return electron.launch({
     ...(exe ? { executablePath: path.resolve(exe), args: [] } : { args: ['.'] }),

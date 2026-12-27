@@ -172,7 +172,7 @@ jobs:
           # The shallow checkout still contains the raw parent headers.
           commit=$(git cat-file commit HEAD) || exit "$?"
           parents=$(sed -n '/^$/q; s/^parent //p' <<< "$commit") || exit "$?"
-          [[ "$parents" == e0637b900e80497d1e45291c25c0745b5af6feb6 ]] || exit 1
+          [[ "$parents" == 08a5f0071e0a6aa0ea479560ea80c7a62ffa64c9 ]] || exit 1
 
       - name: Install locked dependencies
         run: npm ci >/dev/null 2>&1

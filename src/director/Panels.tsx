@@ -1,6 +1,6 @@
 import { useState, useRef, useLayoutEffect } from 'react'
 import { combine } from '../shared/reconcile.mjs'
-import { Upload, Trash2 } from 'lucide-react'
+import { AudioLines, Map as MapIcon, Search, Upload, Trash2, Users } from 'lucide-react'
 import { activeEvent, updateEvent, setMatch } from '../season/model'
 import { MediaPanel, type MediaPanelProps } from '../media'
 import type { Channel } from '../media/model'
@@ -8,6 +8,7 @@ import { type LibraryTeam, type LibraryMap } from '../shared/state'
 import { type Snapshot, matchProfile, type Profile } from './model'
 import { upload, type Control } from './control'
 import { ThemeColor } from './Dialogs'
+import { TicketIndex, type IndexItem } from './TicketIndex'
 
 type Props = { s: Snapshot; c: Control; patch: (p: Partial<Profile>) => void }
 function ImageField({
@@ -68,6 +69,11 @@ type Asset = (LibraryTeam | LibraryMap) & {
   alternate?: string
 }
 export type LibraryView = 'teams' | 'maps' | Channel
+const categories: IndexItem<'teams' | 'maps' | 'tracks'>[] = [
+  ['战队', 'teams', Users],
+  ['地图', 'maps', MapIcon],
+  ['音视频', 'tracks', AudioLines],
+]
 export function Library({ s, c, mixer, view, select }: Props & {
   mixer: MediaPanelProps
   view: LibraryView
@@ -81,6 +87,7 @@ export function Library({ s, c, mixer, view, select }: Props & {
   const opened = useRef<Asset | undefined>(undefined)
   const unsaved = !!draft && JSON.stringify(draft) !== JSON.stringify(opened.current)
   const { studio } = s
+  const event = activeEvent(studio.book)
   const list: Asset[] = type === 'tracks' ? [] : studio.library[type]
   const query = q.trim().toLocaleLowerCase()
   const matches = list.filter((item) =>
@@ -127,32 +134,40 @@ export function Library({ s, c, mixer, view, select }: Props & {
     c.notify(remove ? '已移出，可撤销' : '已更新素材草稿')
   }
   return (
-    <section className="subpage" data-keep-awake={!!q}>
-      <div className="inline">
-        {(['teams', 'maps', 'tracks'] as const).map((t, i) => (
-          <button
-            key={t}
-            aria-pressed={type === t}
-            className={type === t ? 'selected' : ''}
-            onClick={async () => {
-              if (type === t || !(await c.leaveEditor())) return
-              select(t === 'tracks' ? 'pause' : t)
-              edit(undefined)
-              filter('')
-            }}
-          >
-            {['战队', '地图', '音视频'][i]}
-          </button>
-        ))}
-        {type !== 'tracks' && (
-          <>
-            <input
-              type="search"
-              aria-label="搜名称或别名"
-              value={q}
-              onChange={(e) => filter(e.target.value)}
-              placeholder="搜名称或别名"
-            />
+    <section className="subpage library ticket-page" data-library={type} data-keep-awake={!!q}>
+      <TicketIndex
+        title="素材"
+        filter
+        items={categories}
+        active={type}
+        onSelect={async (next) => {
+          if (type === next || !(await c.leaveEditor())) return
+          select(next === 'tracks' ? 'pause' : next)
+          edit(undefined)
+          filter('')
+        }}
+      />
+      <div className="page-content" key={type}>
+        <header className="page-title">
+          <h2>{categories.find(([, key]) => key === type)?.[0]}</h2>
+          <span className="page-caption">
+            {media
+              ? [event.name, event.season].filter(Boolean).join(' ')
+              : (query ? matches.length + ' / ' : '') + list.length + (type === 'teams' ? ' 支' : ' 张')}
+          </span>
+        </header>
+        {!media && (
+          <div className="inline asset-tools">
+            <label>
+              <Search aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="搜名称或别名"
+                value={q}
+                onChange={(e) => filter(e.target.value)}
+                placeholder="搜名称或别名"
+              />
+            </label>
             <button
               className="primary"
               onClick={async () => {
@@ -169,112 +184,114 @@ export function Library({ s, c, mixer, view, select }: Props & {
             >
               {type === 'teams' ? '+ 战队' : '+ 地图'}
             </button>
+          </div>
+        )}
+        {media ? (
+          <MediaPanel {...mixer} selection={{ kind: view, setKind: select }} />
+        ) : (
+          <>
+            {draft && (
+              <div key={draft.id} className="fields editor" data-unsaved={unsaved}>
+                <label>
+                  名称
+                  <input
+                    autoFocus
+                    value={draft.name}
+                    onChange={(e) => edit({ ...draft, name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  别名（逗号分隔）
+                  <input
+                    value={draft.aliases?.join(',') || ''}
+                    onChange={(e) => edit({ ...draft, aliases: e.target.value.split(/[,，]/) })}
+                  />
+                </label>
+                {'logo' in draft && (
+                  <>
+                    <label>
+                      播出名
+                      <input
+                        value={draft.displayName || ''}
+                        onChange={(e) => edit({ ...draft, displayName: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      简称
+                      <input
+                        value={draft.shortName || ''}
+                        onChange={(e) => edit({ ...draft, shortName: e.target.value })}
+                      />
+                    </label>
+                    <ImageField
+                      c={c}
+                      label="备用队标"
+                      value={draft.alternate || ''}
+                      onChange={(alternate) => edit({ ...draft, alternate })}
+                    />
+                  </>
+                )}
+                <ImageField
+                  c={c}
+                  label={type === 'teams' ? '队标' : '地图图片'}
+                  value={'logo' in draft ? draft.logo : draft.image}
+                  onChange={(url) => edit({ ...draft, [type === 'teams' ? 'logo' : 'image']: url })}
+                />
+                <div className="inline">
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      save({ ...draft, aliases: draft.aliases?.map((a) => a.trim()).filter(Boolean) })
+                    }
+                  >
+                    保存
+                  </button>
+                  <button onClick={() => edit(undefined)}>取消</button>
+                </div>
+              </div>
+            )}
+            <div className="asset-list">
+              {matches.map((item) => {
+                const src = 'logo' in item ? item.logo : item.image
+                return (
+                  <div key={item.id} data-editing={draft?.id === item.id}>
+                    <button
+                      onClick={async () => {
+                        if (draft?.id === item.id || !(await c.leaveEditor())) return
+                        setCreating(false)
+                        opened.current = item
+                        edit(item)
+                      }}
+                    >
+                      <span className="asset-thumb">
+                        {src ? <img src={src} loading="lazy" alt="" /> : <Upload />}
+                      </span>
+                      <b>{item.name}</b>
+                      <small>{item.aliases?.join(' / ')}</small>
+                    </button>
+                    <button aria-label={'移出' + item.name} onClick={() => save(item, true)}>
+                      <Trash2 />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+            {!list.length && (
+              <p className="library-empty">
+                {type === 'teams'
+                  ? '暂无战队。粘贴赛程可使用临时队。'
+                  : '暂无地图，添加后到赛事设置选七图池。'}
+              </p>
+            )}
+            {!!list.length && !matches.length && (
+              <p role="status">
+                无匹配{type === 'teams' ? '战队' : '地图'}。
+                <button onClick={() => filter('')}>清空搜索</button>
+              </p>
+            )}
           </>
         )}
       </div>
-      {media ? (
-        <MediaPanel {...mixer} selection={{ kind: view, setKind: select }} />
-      ) : (
-        <>
-          {draft && (
-            <div key={draft.id} className="fields editor" data-unsaved={unsaved}>
-              <label>
-                名称
-                <input
-                  autoFocus
-                  value={draft.name}
-                  onChange={(e) => edit({ ...draft, name: e.target.value })}
-                />
-              </label>
-              <label>
-                别名（逗号分隔）
-                <input
-                  value={draft.aliases?.join(',') || ''}
-                  onChange={(e) => edit({ ...draft, aliases: e.target.value.split(/[,，]/) })}
-                />
-              </label>
-              {'logo' in draft && (
-                <>
-                  <label>
-                    播出名
-                    <input
-                      value={draft.displayName || ''}
-                      onChange={(e) => edit({ ...draft, displayName: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    简称
-                    <input
-                      value={draft.shortName || ''}
-                      onChange={(e) => edit({ ...draft, shortName: e.target.value })}
-                    />
-                  </label>
-                  <ImageField
-                    c={c}
-                    label="备用队标"
-                    value={draft.alternate || ''}
-                    onChange={(alternate) => edit({ ...draft, alternate })}
-                  />
-                </>
-              )}
-              <ImageField
-                c={c}
-                label={type === 'teams' ? '队标' : '地图图片'}
-                value={'logo' in draft ? draft.logo : draft.image}
-                onChange={(url) => edit({ ...draft, [type === 'teams' ? 'logo' : 'image']: url })}
-              />
-              <div className="inline">
-                <button
-                  className="primary"
-                  onClick={() =>
-                    save({ ...draft, aliases: draft.aliases?.map((a) => a.trim()).filter(Boolean) })
-                  }
-                >
-                  保存
-                </button>
-                <button onClick={() => edit(undefined)}>取消</button>
-              </div>
-            </div>
-          )}
-          <div className="asset-list">
-            {matches.map((item) => {
-              const src = 'logo' in item ? item.logo : item.image
-              return (
-                <div key={item.id}>
-                  <button
-                    onClick={async () => {
-                      if (draft?.id === item.id || !(await c.leaveEditor())) return
-                      setCreating(false)
-                      opened.current = item
-                      edit(item)
-                    }}
-                  >
-                    {src ? <img src={src} loading="lazy" alt="" /> : <Upload />}
-                    <b>{item.name}</b>
-                    <small>{item.aliases?.join(' / ')}</small>
-                  </button>
-                  <button aria-label={'移出' + item.name} onClick={() => save(item, true)}>
-                    <Trash2 />
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-          {!list.length && (
-            <p>
-              {type === 'teams'
-                ? '暂无战队，可先贴赛程用临时队。'
-                : '暂无地图，添加后到赛事设置选七图池。'}
-            </p>
-          )}
-          {!!list.length && !matches.length && (
-            <p role="status">
-              无匹配{type === 'teams' ? '战队' : '地图'}。
-              <button onClick={() => filter('')}>清空搜索</button>
-            </p>
-          )}
-        </>
-      )}
     </section>
   )
 }

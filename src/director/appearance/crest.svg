@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 178" fill="none" stroke="white">
+  <defs>
+    <path id="shield" d="M160 10 224 30V70Q224 132 160 167 96 132 96 70V30Z"/>
+    <clipPath id="field">
+      <use href="#shield" transform="translate(160 84) scale(.84) translate(-160 -84)"/>
+    </clipPath>
+    <path id="curve" d="M90 73C152 46 177 140 235 47"/>
+    <g id="lines" stroke-width="1.7">
+      <use href="#curve"/>
+      <use href="#curve" y="5"/>
+      <use href="#curve" y="10"/>
+      <use href="#curve" y="15"/>
+    </g>
+    <g id="wing">
+      <path fill="white" stroke="none" d="M12 52H86V62H42ZM31 70H86L87 78H54ZM51 86H88L90 92H69Z"/>
+      <path d="M64 31H74M69 26V36M45 111H97L106 127H91" stroke-opacity=".55"/>
+      <circle cx="41" cy="111" r="3"/>
+    </g>
+  </defs>
+  <use href="#wing"/>
+  <use href="#wing" transform="translate(320) scale(-1 1)"/>
+  <use href="#shield" stroke-width="2.4"/>
+  <g clip-path="url(#field)">
+    <circle cx="167" cy="60" r="19" fill="white"/>
+    <circle cx="167" cy="60" r="24" opacity=".5"/>
+    <use href="#lines"/>
+    <use href="#lines" y="20"/>
+    <use href="#lines" y="40" opacity=".82"/>
+    <use href="#lines" y="60" opacity=".54"/>
+  </g>
+</svg>

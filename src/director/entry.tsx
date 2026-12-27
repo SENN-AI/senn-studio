@@ -10,6 +10,8 @@ import {
   Tv,
   CalendarDays,
   Images,
+  Moon,
+  Sun,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -267,7 +269,8 @@ function App({ session }: { session?: WindowSession }) {
     const target =
       document
         .querySelector<HTMLElement>(
-          '.desk-setup .primary,.desk-switch [aria-pressed=true],.ss-tab[aria-selected=true]',
+          '.onboarding-step[data-step="1"] .primary, .onboarding-reopen button:first-child, ' +
+            '.desk-switch [aria-pressed=true], .ss-tab[aria-selected=true]',
         )
       ?? document.querySelector<HTMLElement>('.onboarding-bar .primary')
     target?.focus({ preventScroll: true })
@@ -283,8 +286,43 @@ function App({ session }: { session?: WindowSession }) {
     go(v)
     setImport(undefined)
   }
+  const saveStatus = (
+    <>
+      {c.message && (
+        <div key={c.noticeId} className="inline-message" role="status">
+          <span title={c.message}>{c.message}</span>
+          <button
+            type="button"
+            className="notice-close"
+            aria-label="关闭提示"
+            title="关闭提示"
+            onClick={() => c.notify('')}
+          >
+            <X aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <span className="save-label" role="status" data-saving={c.saving}>
+        {m?.obs.busy ? '执行中　' : ''}
+        {c.error ? (
+          '未保存'
+        ) : c.importing ? (
+          '导入中'
+        ) : c.saving ? (
+          '保存中'
+        ) : (
+          <>
+            <span className="saved">已保存</span>
+            <span className="unsaved">未保存</span>
+            <span className="bp-pending">BP 未导</span>
+            <span className="schedule-pending">待合并</span>
+          </>
+        )}
+      </span>
+    </>
+  )
   return (
-    <main className={'director' + (mini ? ' mini' : '')} data-appearance={appearance}>
+    <main className={mini ? 'director mini' : 'director ticket'} data-appearance={appearance}>
       {mini ? (
         <Mini {...props} />
       ) : (
@@ -301,6 +339,7 @@ function App({ session }: { session?: WindowSession }) {
                 </button>
               ))}
             </nav>
+            {page === '直播台' && <div className="desk-notices">{saveStatus}</div>}
             <div className="inline utilities">
               <button title="开播连接" aria-label="开播连接" onClick={() => goTo('设置')}>
                 <span className={'status-dot' + (m?.connected ? ' ok' : '')} />
@@ -323,6 +362,13 @@ function App({ session }: { session?: WindowSession }) {
                 迷你台
               </button>
               <button
+                title={appearance === 'dark' ? '切换浅色' : '切换深色'}
+                aria-label={appearance === 'dark' ? '切换浅色' : '切换深色'}
+                onClick={() => setAppearance(appearance === 'dark' ? 'light' : 'dark')}
+              >
+                {appearance === 'dark' ? <Sun /> : <Moon />}
+              </button>
+              <button
                 aria-label="设置"
                 title="设置"
                 aria-current={page === '设置' ? 'page' : undefined}
@@ -332,7 +378,7 @@ function App({ session }: { session?: WindowSession }) {
               </button>
             </div>
           </header>
-          <section className="canvas" key={page + editorKey} inert={c.importing}>
+          <section className={page === '直播台' ? 'canvas' : 'canvas workspace'} key={page + editorKey} inert={c.importing}>
             {page === '直播台' && (
               <LiveDesk
                 {...props}
@@ -408,41 +454,13 @@ function App({ session }: { session?: WindowSession }) {
               />
             )}
           </section>
-          <footer className="transport">
-            <OutputLine {...props} />
-            {c.message && (
-              <div key={c.noticeId} className="inline-message" role="status">
-                <span title={c.message}>{c.message}</span>
-                <button
-                  type="button"
-                  className="notice-close"
-                  aria-label="关闭提示"
-                  title="关闭提示"
-                  onClick={() => c.notify('')}
-                >
-                  <X aria-hidden="true" />
-                </button>
-              </div>
-            )}
-            <span className="save-label" role="status" data-saving={c.saving}>
-              {m?.obs.busy ? '执行中　' : ''}
-              {c.error ? (
-                '未保存'
-              ) : c.importing ? (
-                '导入中'
-              ) : c.saving ? (
-                '保存中'
-              ) : (
-                <>
-                  <span className="saved">已保存</span>
-                  <span className="unsaved">未保存</span>
-                  <span className="bp-pending">BP 未导</span>
-                  <span className="schedule-pending">待合并</span>
-                </>
-              )}
-            </span>
-            <Stop c={c} />
-          </footer>
+          {page !== '直播台' && (
+            <footer className="transport">
+              <OutputLine {...props} />
+              {saveStatus}
+              <Stop c={c} />
+            </footer>
+          )}
         </>
       )}
       {!c.online && (

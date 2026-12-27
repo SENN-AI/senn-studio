@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 260" fill="none" stroke="white">
+  <defs>
+    <path id="ring" d="M-122 0C-124-49-70-35-32-65S40-58 49-17 105 18 72 46 17 35-31 54-120 30-122 0Z"/>
+    <g id="ridges" stroke-width="1.3">
+      <use href="#ring"/>
+      <use href="#ring" transform="scale(.9)" stroke-width="1.45"/>
+      <use href="#ring" transform="scale(.8)" stroke-width="1.62"/>
+      <use href="#ring" transform="scale(.7)" stroke-width="1.85"/>
+      <use href="#ring" transform="scale(.6)" stroke-width="2.17"/>
+    </g>
+    <g id="peak">
+      <use href="#ridges" transform="scale(1.8)"/>
+      <use href="#ridges"/>
+      <use href="#ridges" transform="scale(.51)"/>
+    </g>
+  </defs>
+  <use href="#peak" transform="translate(137 64) rotate(-36)"/>
+  <use href="#peak" transform="translate(382 190) rotate(132)"/>
+  <path d="M230-20C350 24 287 94 221 161S153 235 174 284M268-20C354 7 321 93 247 168S168 229 191 284"/>
+</svg>

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 368 140" fill="none">
+  <defs>
+    <ellipse id="loop" rx="98" ry="37"/>
+    <g id="fan">
+      <use href="#loop"/>
+      <use href="#loop" transform="rotate(4)"/>
+      <use href="#loop" transform="rotate(8)"/>
+      <use href="#loop" transform="rotate(12)"/>
+      <use href="#loop" transform="rotate(16)"/>
+    </g>
+    <path id="line" d="M-40 131C20 171 77 27 175 77S315 136 410 29"/>
+    <g id="wave">
+      <use href="#line"/>
+      <use href="#line" x="1" y="4"/>
+      <use href="#line" x="2" y="8"/>
+      <use href="#line" x="3" y="12"/>
+    </g>
+    <clipPath id="horizon">
+      <path d="M-40 126C20 166 77 22 175 72S315 131 410 24V-1H-40Z"/>
+    </clipPath>
+  </defs>
+  <g stroke="white" stroke-width="1.05">
+    <g clip-path="url(#horizon)">
+      <g transform="translate(218 58)">
+        <use href="#fan"/>
+        <use href="#fan" transform="rotate(20)"/>
+        <use href="#fan" transform="rotate(40)"/>
+        <use href="#fan" transform="rotate(60)"/>
+        <use href="#fan" transform="rotate(80)"/>
+        <use href="#fan" transform="rotate(100)"/>
+        <use href="#fan" transform="rotate(120)"/>
+        <use href="#fan" transform="rotate(140)"/>
+        <use href="#fan" transform="rotate(160)"/>
+        <circle r="33" stroke-dasharray="1 3"/>
+        <circle r="28"/>
+        <circle r="24" fill="white" fill-opacity=".76"/>
+      </g>
+    </g>
+    <use href="#wave"/>
+    <use href="#wave" x="4" y="16"/>
+    <use href="#wave" x="8" y="32"/>
+    <use href="#wave" x="12" y="48"/>
+  </g>
+</svg>

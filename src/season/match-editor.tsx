@@ -82,9 +82,14 @@ export function MatchEditor({ match, event, library, save, choose, openBp, bpEnt
     setConfirm(undefined);
   }
   const pair = match.bpFirst === 'teamB' ? { teamA: match.teamB, teamB: match.teamA } : match;
+  const title = fixture(match);
+  // Allow roughly two narrow Latin characters per full-width glyph.
+  const longTitle = title.replace(/[^\x20-\x7e]/gu, 'xx').length > 24;
   return <section className="ss-surface ss-stack ss-editor" aria-label="编辑场次">
-    {choose && <div className="ss-bar ss-title">
-      <h2>{fixture(match)}</h2>
+    {choose && <div className="ss-bar ss-title page-title" data-long={longTitle}>
+      <h2 aria-label={title}>
+        <span>{match.teamA.name || '待定'}</span> <em>vs</em> <span>{match.teamB.name || '待定'}</span>
+      </h2>
       {current && <span className="ss-current">本场</span>}
       {!current && <button className="ss-end ss-primary" onClick={choose}>设为本场</button>}
     </div>}

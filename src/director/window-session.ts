@@ -2,7 +2,7 @@ import type { TabSession } from '../season/match-tabs'
 import type { LibraryView } from './Panels'
 import type { UndoEntry } from './control'
 
-export type DeskView = { tool: '现场' | '计时' | '混音' | '改本场'; compare: boolean }
+export type DeskView = { tool: '现场' | '计时' | '混音'; compare: boolean }
 
 export type WindowSession = {
   page: string

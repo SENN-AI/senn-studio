@@ -9,6 +9,7 @@ import {
   SeasonPanel, type SeasonEvent, type SeasonMatch,
 } from '../src/season/index.js';
 import { copyEvent, emptyMatch, ordered, setMatch, updateEvent } from '../src/season/model.js';
+import { ScheduleImport } from '../src/season/imports.js';
 import { parseSchedule } from '../src/season/schedule-input.js';
 
 const day = '2026-12-12';
@@ -177,6 +178,18 @@ describe('赛事工作区和草稿投影', () => {
 });
 
 describe('赛程预检、差异和原子合并', () => {
+  it('未选默认日期时，照着导赛程输入框的示例也能预览两场', () => {
+    const { event, library } = setup();
+    const html = renderToStaticMarkup(createElement(ScheduleImport, {
+      event, library, date: '', apply() { throw new Error('意外合并'); }, cancel() { throw new Error('意外取消'); },
+    }));
+    const text = html.match(/<textarea[^>]*placeholder="([^"]+)"/)?.[1];
+    expect(text).toBeTruthy();
+    const plan = previewSchedule(text!, '', event, library, {}, 'example');
+    expect(plan.errors).toEqual([]);
+    expect(plan.next?.matches.map(match => match.time)).toEqual(['18:30', '20:00']);
+  });
+
   it('识别中文 QQ 多日通知、全角、别名、空格队名、临时队和待定', () => {
     const { event, library } = setup();
     const text = '@全体成员\n12月12日（周六） 小组赛\n1. 19：30 甲队 VS 乙队 BO3\n20点半 临时战队 对阵 待定 BO1\n12月13日 半决赛\n19:00 A A vs Bravo BO5';
@@ -311,7 +324,8 @@ describe('真实 BP 解析器和联动', () => {
     expect(html).toContain('aria-label="七图顺序"');
     expect(html.match(/<li data-kind=/g)).toHaveLength(7);
     expect(html.match(/role="tab"/g)).toHaveLength(2);
-    expect(html).toContain('20:00');
+    expect(html).toContain('aria-label="本场 17:30 Alpha vs Bravo"');
+    expect(html).toContain('aria-label="20:00 Alpha vs Bravo"');
     expect(html).toContain('aria-selected="true"');
     expect(html).toContain(' Ban</span>');
     expect(html).toContain(' Pick</span>');

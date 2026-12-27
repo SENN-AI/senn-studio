@@ -3,6 +3,7 @@ import { Check } from 'lucide-react'
 import { activeEvent } from '../season/model'
 import type { Control } from './control'
 import type { Snapshot } from './model'
+import { trialCompleted } from './output-status'
 
 const DISMISS_KEY = 'senn.onboarding.dismissed'
 const AIRED_KEY = 'senn.onboarding.aired'
@@ -45,13 +46,13 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
   const outputUrl = c.monitor?.outputUrl ?? ''
   const onair = c.monitor?.live ?? s.live
   const liveAired = onair.revision > 0 && onair.visible
-  const aired = airedOnce || liveAired
+  const aired = trialCompleted(onair, airedOnce)
 
   useEffect(() => {
-    if (!liveAired || airedOnce) return
-    setAiredOnce(true)
-    writeFlag('session', AIRED_KEY, true)
-  }, [liveAired, airedOnce])
+    if (aired === airedOnce) return
+    setAiredOnce(aired)
+    writeFlag('session', AIRED_KEY, aired)
+  }, [aired, airedOnce])
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
 
@@ -88,6 +89,12 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
   if (dismissed) {
     return (
       <div className="onboarding-reopen">
+        {!hasMatch && (
+          <>
+            <button type="button" onClick={onImportSchedule}>导赛程</button>
+            <button type="button" onClick={onAddMatch}>+ 临时场</button>
+          </>
+        )}
         <button type="button" onClick={reopen}>
           开播引导
         </button>
@@ -191,7 +198,7 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
             <div className="onboarding-title">
               <b>试一次上屏</b>
             </div>
-            <p>{aired ? '画面已上屏' : '点右侧「上屏」测画面'}</p>
+            <p>{aired ? liveAired && c.online ? '画面已上屏' : '本次已试播' : '点右侧「上屏」测画面'}</p>
           </div>
         </li>
       </ol>

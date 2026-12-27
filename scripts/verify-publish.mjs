@@ -69,7 +69,7 @@ async function openProgram(a, team) {
   return () => page.getByText(team, { exact: true }).first().waitFor({ timeout: 5000 })
 }
 
-export async function comparePublish(connect = openProgram, probe) {
+export async function comparePublish(connect = openProgram) {
   const exe = process.env.CSPL_TEST_EXECUTABLE && path.resolve(process.env.CSPL_TEST_EXECUTABLE)
   const asar = exe && path.join(path.dirname(exe), 'resources/app.asar')
   const asarSha256 = asar && sha256(asar)
@@ -79,9 +79,8 @@ export async function comparePublish(connect = openProgram, probe) {
     for (const mode of modes) {
       const folder = await fixture(root)
       await seed(folder)
-      probe?.start(round, mode, folder)
       const a = await launch(folder, await freePort(), exe)
-      const verify = async () => {
+      await a.run(async () => {
         const event = (await a.call('studio')).studio.book.events[0]
         const match = event.matches.find(item => item.id === event.currentId)
         await a.w.getByRole('button', { name: '预览对阵', exact: true }).click()
@@ -97,12 +96,7 @@ export async function comparePublish(connect = openProgram, probe) {
             return state
           }
           await checkWindow()
-          if (probe) await probe.arm()
           const { before, after, sample } = await measureMatchup(a, checkWindow, checkOutput)
-          if (probe) {
-            await probe.measured(before, after, sample)
-            await checkWindow()
-          }
           if (mode === 'hidden') checkMatchupAction(before, after, match.id, sample)
           else {
             checkMatchupFeedback(before, after, match.id, sample)
@@ -128,11 +122,9 @@ export async function comparePublish(connect = openProgram, probe) {
           samples.push(row)
           await a.log('publish-diagnostic', row)
         })
-      }
-      await a.run(() => probe ? probe.run(a, verify) : verify())
+      })
     }
   }
-  probe?.finish()
   if (asar) assert.equal(sha256(asar), asarSha256, '验收期间应用已变更')
   const summary = summarizePublish(samples)
   const report = { platform: process.platform, arch: process.arch, asarSha256, summary, samples }

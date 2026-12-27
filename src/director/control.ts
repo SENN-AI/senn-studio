@@ -112,6 +112,7 @@ export function useDirector(
   initialUndo: UndoEntry[],
   saveSession: (history: UndoEntry[]) => string | false | undefined,
   preview = 'matchup',
+  mini = false,
 ) {
   const previewKey = useRef(preview)
   useLayoutEffect(() => {
@@ -291,7 +292,7 @@ export function useDirector(
     }
   }
   async function reload(force = false, seq = requestSeq.current) {
-    const next = force ? await readAfterConfirmation() : await api<Snapshot>('studio')
+    const next = force ? await readAfterConfirmation() : await api<Snapshot>(mini ? 'studio?view=mini' : 'studio')
     if (!force && seq !== requestSeq.current) return
     if (!force && (committing.current || dirty.current || version.current > next.revision)) return
     if (force) held.current = undefined

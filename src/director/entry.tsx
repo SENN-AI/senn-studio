@@ -25,7 +25,8 @@ import { activeEvent, prepareOnlyMatch, updateEvent, setMatch, type SeasonMatch 
 import type { MediaPanelProps } from '../media/model'
 import { api, desktop, useDirector, upload, type Machine, type UndoEntry } from './control'
 import { restoreSession, saveSession, type DeskView, type WindowSession } from './window-session'
-import { addProfiles, matchProfile, scene, type Snapshot, type Profile } from './model'
+import { addProfiles, matchProfile, type Profile } from './model'
+import type { captureSnapshot } from './window-data'
 import { Mini, LiveDesk, Stop, OutputLine } from './LiveDesk'
 import { Settings } from './Settings'
 import { Decision, DialogLayer, StudioDialog } from './Dialogs'
@@ -70,13 +71,12 @@ async function decodeCaptureArt(customBackground?: string) {
 
 async function capture(mode: string) {
   document.body.className = 'capture'
-  const s = await api<Snapshot>('studio')
-  const draft = mode.startsWith('draft-')
-  const data = draft ? scene(s.studio, s.draft, mode.slice(6)) : s.live
+  const { data, bpPlayback: livePlayback, clock } =
+    await api<ReturnType<typeof captureSnapshot>>('studio?capture=' + encodeURIComponent(mode))
   const bpPlayback =
     data.template === 'bp'
       ? {
-          ...s.live.bpPlayback,
+          ...livePlayback,
           phase: 'complete' as const,
           animateIndex: undefined,
           revealedCount: 7,
@@ -85,7 +85,7 @@ async function capture(mode: string) {
       : undefined
   flushSync(() =>
     root.render(
-      <GraphicRenderer data={{ ...data, bpPlayback, holdingCountdown: s.clock }} visible capture />,
+      <GraphicRenderer data={{ ...data, bpPlayback, holdingCountdown: clock }} visible capture />,
     ),
   )
   await Promise.all([
@@ -130,7 +130,7 @@ function App({ session }: { session?: WindowSession }) {
         .map(([id, text]) => [eventId, id, text]),
     )
     return entries.length ? JSON.stringify(entries) : ''
-  }, session?.undo ?? [], (history) => saveWindow(page, preview, desk, libraryView, tabSessions.current, history), preview)
+  }, session?.undo ?? [], (history) => saveWindow(page, preview, desk, libraryView, tabSessions.current, history), preview, mini)
   const reload = (saved?: Machine) => {
     if (saved) {
       set(saved)

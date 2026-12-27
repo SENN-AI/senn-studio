@@ -6,6 +6,7 @@ import { plan } from '../broadcast/plan.mjs'
 import { actionLabels } from '../broadcast/catalog.mjs'
 import { activeEvent, chooseCurrent, nextMatchId } from '../../src/season/model.ts'
 import { scene, matchProfile as profile, scenes, validateScene, outputLabel, differentOutput, immediateStop } from '../../src/director/model.ts'
+import { captureSnapshot, miniSnapshot, monitorPreview } from '../../src/director/window-data.ts'
 import { contentFingerprint } from '../../src/shared/draft-content.mjs'
 import { createDefaultBpPlayback } from '../../src/shared/state.ts'
 import { outputs, emptyPlayback, forTemplate, forMixer, program, programFingerprint } from './air.mjs'
@@ -166,6 +167,16 @@ export function installDirector(ctx) {
    */
   function check(action, s = get()) {
     const draft = scene(s.studio, s.draft, action)
+    const { errors, warnings } = readiness(action, s, draft)
+    const proof = hash(JSON.stringify([action, contentFingerprint(draft), warnings])).toString('hex')
+    return { draft, errors, warnings, proof }
+  }
+  /**
+   * @param {string} action
+   * @param {CheckState} s
+   * @param {Scene} draft
+   */
+  function readiness(action, s, draft) {
     const result = validateScene(draft, exists)
     const event = activeEvent(s.studio.book)
     if (['matchup', 'bp'].includes(action) && event.matches.find((m) => m.id === event.currentId)?.disposition)
@@ -177,8 +188,7 @@ export function installDirector(ctx) {
       (s.live.eventId !== draft.eventId || s.live.match.id !== draft.match.id)
     )
       warnings.unshift('正在播出另一场，确认替换画面？')
-    const proof = hash(JSON.stringify([action, contentFingerprint(draft), warnings])).toString('hex')
-    return { draft, errors: result.errors, warnings, proof }
+    return { errors: result.errors, warnings }
   }
   /**
    * @param {string} action
@@ -431,7 +441,12 @@ export function installDirector(ctx) {
     desk.desktop(action)
     phones.update()
   }
-  app.get('/api/studio', (_req, res) => res.json(snapshot()))
+  app.get('/api/studio', (req, res) => {
+    const { capture, view } = req.query
+    const current = snapshot()
+    if (typeof capture === 'string') return res.json(captureSnapshot(current, capture))
+    return res.json(view === 'mini' ? miniSnapshot(current) : current)
+  })
   app.put('/api/studio', (req, res) => {
     try {
       store.change(req.body.revision, req.body.studio, req.body.resolveAt, req.body.importEvent)
@@ -453,10 +468,12 @@ export function installDirector(ctx) {
         })
     }
   })
+  const preview = monitorPreview()
   app.get('/api/monitor', (req, res) => {
     const s = get()
     const queryScene = /** @type {any} */ (req.query.scene)
-    const readiness = check(Object.hasOwn(scenes, queryScene) ? queryScene : 'matchup')
+    const action = Object.hasOwn(scenes, queryScene) ? queryScene : 'matchup'
+    const { errors, warnings } = readiness(action, s, preview(s, action))
     res.json({
       outputUrl,
       ...output.status(),
@@ -468,8 +485,8 @@ export function installDirector(ctx) {
       previous: s.previousLive && canRestore(s.previousLive) ? s.previousLive.revision : undefined,
       previousLabel: s.previousLive && canRestore(s.previousLive) ? restoreLabel(s.previousLive) : undefined,
       obs: broadcast.status(),
-      errors: [...readiness.errors, ...(storageError ? [storageError] : [])],
-      warnings: readiness.warnings,
+      errors: [...errors, ...(storageError ? [storageError] : [])],
+      warnings,
       restoreError: s.previousLive?.revision && !canRestore(s.previousLive) ? '上一版画面资料不完整，无法恢复。请重新同步画面。' : '',
       storageError,
     })

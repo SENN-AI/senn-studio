@@ -104,7 +104,8 @@ export function createStore({ get, commit, dataDir }) {
    */
   function change(revision, next, resolveAt, importEvent) {
     state = /** @type {ActiveState} */ (get())
-    const base = revisions.get(revision)
+    // A read-only window never owns a complete, writable event book.
+    const base = 'miniRevision' in next ? undefined : revisions.get(revision)
     if (!base) throw Object.assign(Error('草稿版本已过期，请重试合并最新资料'), { code: 'EXPIRED', missingBase: true })
     if (importEvent !== undefined) {
       const origin = base.book.events.find((event) => event.id === importEvent)

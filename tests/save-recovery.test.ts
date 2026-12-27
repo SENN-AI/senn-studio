@@ -63,8 +63,6 @@ function service() {
   }
   const writes: Pick<Snapshot, 'revision' | 'studio'>[] = []
   let finish!: (success: boolean) => void
-  // PUT 已送出后单独控制回执。监看请求可以在它完成前或完成后断开、恢复。
-  const pending = new Promise<boolean>((resolve) => { finish = resolve })
   let online = true
   let polls = 0
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -78,6 +76,8 @@ function service() {
     if (init.method === 'PUT') {
       const write = JSON.parse(String(init.body))
       writes.push(write)
+      // 每次 PUT 分别等待回执，重试不能沿用首次写入的结果。
+      const pending = new Promise<boolean>((resolve) => { finish = resolve })
       if (!(await pending)) throw new TypeError('write interrupted')
       saved = { ...saved, revision: saved.revision + 1, studio: write.studio }
     }
@@ -135,16 +135,17 @@ async function startWrite() {
     { id: 'today', steps: [{ action: 'today' }, { action: 'show' }] },
   ])
   expect(document.getElementsByClassName('inline-message')[0]?.textContent).toMatch(/动作编排.*草稿/)
-  return api
+  return { ...api, click }
 }
 
-type Status = '保存中' | '已保存' | '未保存'
+type Status = '保存中' | '重试中' | '已保存' | '未保存'
 
 function check(phase: string, status: Status, online: boolean) {
   const first = (name: string) => document.getElementsByClassName(name)[0]
   const notice = first('inline-message')?.textContent ?? ''
-  const buttons = Array.from(document.getElementsByTagName('aside'))
+  const controls = Array.from(document.getElementsByTagName('aside'))
     .flatMap((bar) => Array.from(bar.getElementsByTagName('button')))
+  const buttons = controls
     .filter((button) => !button.hasAttribute('disabled'))
     .map((button) => button.textContent)
   const steps = Array.from(document.getElementsByClassName('bcast-step'), (row) =>
@@ -156,17 +157,25 @@ function check(phase: string, status: Status, online: boolean) {
     (section) => section.getAttribute('data-entry') === 'action',
   )
   expect(editor?.getAttribute('data-unsaved'), phase).toBe('false')
-  const label = first('save-label')
-  expect((first('saved') ?? label).textContent, phase).toBe(status)
+  const label = (first('saved') ?? first('save-label')).textContent
+  if (status === '重试中') {
+    expect(label, phase).not.toBe('已保存')
+    expect(controls.map((button) => button.textContent), phase).toEqual(['保存中…', '载入最新'])
+  } else {
+    expect(label, phase).toBe(status)
+  }
   expect(buttons, phase).toEqual(!online ? ['重连'] : status === '未保存' ? ['重试保存', '载入最新'] : [])
 
-  const invalid = ['重连', '重试保存', '保留本窗修改', '载入最新'].filter((action) => !buttons.includes(action))
+  const invalid = ['重连', '重试保存', '保留本窗修改', '载入最新']
+    .filter((action) => !buttons.includes(action))
+    // 重试期间允许清空提示或描述进度（如“正在重试保存”），只核对引用的操作。
+    .map((action) => status === '重试中' ? `「${action}」` : action)
   if (online) invalid.push('已断开', '断线')
   if (status === '已保存') invalid.push('未保存', '失败', '暂停', '冲突')
   else invalid.push('已保存', '已自动保存', '保存成功')
-  if (status !== '保存中') invalid.push('正在自动保存')
+  if (status !== '保存中' && status !== '重试中') invalid.push('正在自动保存')
   // 提示可以更新或清除。同一用例继续核对下一次轮询，保留所有矛盾发生的阶段。
-  const context = `${phase} · ${status} · 按钮[${buttons.join('、')}] · ${notice}`
+  const context = `${phase} · ${status} · 可用按钮[${buttons.join('、')}] · ${notice}`
   expect.soft(invalid.filter((text) => notice.includes(text)), context).toEqual([])
 }
 
@@ -214,5 +223,31 @@ describe('监看自动恢复与动作草稿写入交错', () => {
     await api.poll(true)
     check('下一轮正常监看', '未保存', true)
     expect(api.writes).toHaveLength(1)
+  })
+
+  it.each(results)('首次 PUT 失败 → 手动重试等待期间正常轮询 → 重试 $result', async ({ success, status }) => {
+    const api = await startWrite()
+    await api.finish(false)
+    check('首次写入失败', '未保存', true)
+    expect(api.writes).toHaveLength(1)
+
+    await api.click('重试保存')
+    expect(api.writes).toHaveLength(2)
+    expect(api.writes[1]).toEqual(api.writes[0])
+    check('等待重试回执', '重试中', true)
+    await api.poll(true)
+    check('等待中再轮询', '重试中', true)
+    expect(api.writes).toHaveLength(2)
+
+    const checkResult = (phase: string) => {
+      check(phase, status, true)
+      // 成功后提示栏应消失，不能只留下两个禁用按钮。
+      expect(document.getElementsByClassName('conflict'), phase).toHaveLength(success ? 0 : 1)
+      expect(api.writes, phase).toHaveLength(2)
+    }
+    await api.finish(success)
+    checkResult('收到重试回执')
+    await api.poll(true)
+    checkResult('重试后正常轮询')
   })
 })

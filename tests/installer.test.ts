@@ -187,6 +187,8 @@ it('Windows 只在 Chromium 准备期间并行静态检查与 Electron 安装，
   ])
   expect(test).toMatchObject({ if: windows, run: 'npm test && npm run build' })
   expect(staticChecks + ' && ' + test.run).toBe(scripts.check)
+  for (const hook of ['precheck', 'postcheck'])
+    expect(scripts, `Windows 分拆执行 check 不会自动运行 ${hook}，请同步调整 CI 和契约`).not.toHaveProperty(hook)
   expect(runtime.run).toBe('npm run export:check')
   const pack = steps.findIndex((step: { id?: string }) => step.id === 'windows')
   expect(steps[pack - 1].run).toBe('npm run test:legacy')

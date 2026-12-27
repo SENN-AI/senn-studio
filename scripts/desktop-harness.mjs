@@ -84,12 +84,14 @@ export function publishWindowState(handle) {
 
 // Quiet acceptance windows can report document.visibilityState === 'visible' even
 // while hidden. The preceding layout checks can also leave a monitor-sized window
-// larger than the actual display. Only expose the desk for the timed interaction.
-export async function withPublishWindow({ app, w }, verify) {
+// larger than the actual display. Fit the timed interaction to the work area.
+export async function withPublishWindow({ app, w }, verify, verifyLayout) {
   const handle = await app.browserWindow(w)
   const inspect = () => publishWindowState(handle)
-  const previous = await inspect()
+  let previous
   await withCleanup(async () => {
+    previous = await inspect()
+    const viewport = verifyLayout && !previous.visible && await w.evaluate(() => [innerWidth, innerHeight])
     const area = await app.evaluate(({ screen }, bounds) => screen.getDisplayMatching(bounds).workArea, previous.bounds)
     await handle.evaluate((win, area) => {
       if (win.isMinimized()) win.restore()
@@ -107,8 +109,20 @@ export async function withPublishWindow({ app, w }, verify) {
       return state.visible && !state.minimized && (previous.visible || state.focused)
     }, '上屏验收主台显示')
     await verify(inspect, previous)
+    // A previously shown and then hidden window can stall capturePage on Windows.
+    // Restore the original layout now, but keep the compositor active through the last capture.
+    if (verifyLayout) {
+      if (viewport) {
+        await handle.evaluate((win, bounds) => win.setBounds(bounds), previous.bounds)
+        await w.waitForFunction(([width, height]) => innerWidth === width && innerHeight === height, viewport)
+      }
+      const state = await inspect()
+      assert(state.visible && !state.minimized && state.throttling, '上屏后截图需要保持主台可见和正常节流')
+      await verifyLayout()
+    }
   }, async () => {
     try {
+      if (!previous) return
       await handle.evaluate((win, state) => {
         win.webContents.setBackgroundThrottling(state.throttling)
         if (!state.visible) {

@@ -98,20 +98,42 @@ const png = async (file, root) => {
   assert.deepEqual([data.readUInt32BE(16), data.readUInt32BE(20)], [1920, 1080])
   assert(data.length > 15000)
 }
+export async function snapshotStep(name, stage, run, timeout = 15000) {
+  const label = '截图 ' + name + ' ' + stage
+  const started = performance.now()
+  console.log(label, '开始')
+  let timer
+  try {
+    const result = await Promise.race([
+      run(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error(label + ' 超时 ' + timeout + 'ms')), timeout)
+      }),
+    ])
+    console.log(label, '完成', Math.round(performance.now() - started), 'ms')
+    return result
+  } catch (error) {
+    console.error(label, '失败', Math.round(performance.now() - started), 'ms')
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
 async function snapshot(app, page, name) {
-  await page.evaluate(async () => {
+  await snapshotStep(name, 'fonts+rAF', () => page.evaluate(async () => {
     await document.fonts.ready
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-  })
+  }))
   const url = page.url()
-  const bytes = await app.evaluate(async ({ BrowserWindow }, url) => {
+  const bytes = await snapshotStep(name, 'capturePage', () => app.evaluate(async ({ BrowserWindow }, url) => {
     const w = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === url)
+    if (!w || w.isDestroyed() || w.webContents.isCrashed()) throw Error('截图窗口已关闭或渲染进程崩溃')
     const image = await w.webContents.capturePage(undefined, { stayHidden: true })
     return image.toPNG().toString('base64')
-  }, url)
+  }, url))
   const data = Buffer.from(bytes, 'base64')
   assert(data.length > 2500, name + ' 截图为空')
-  await writeFile(path.join(root, name + '.png'), data)
+  await snapshotStep(name, 'writeFile', () => writeFile(path.join(root, name + '.png'), data))
 }
 async function assertWindowsMuted(app, stage) {
   const windows = await app.evaluate(({ BrowserWindow }) =>
@@ -491,18 +513,18 @@ export async function measureMatchup({ w, monitor, ack }, inspect, verifyOutput)
   }
 }
 
-export async function verifyMatchup(a, matchId, verifyOutput) {
+export async function verifyMatchup(a, matchId, verifyOutput, verifyLayout) {
   await withPublishWindow(a, async (inspect, previous) => {
     const { before, after, sample } = await measureMatchup(a, inspect, verifyOutput)
     await a.log('interaction', { ...sample, clicks: 2, withMaterialConfirmation: true })
     assert(previous.visible || sample.focused, '上屏确认时主台已失去前台焦点')
     checkMatchupFeedback(before, after, matchId, sample)
     assert(sample.ms <= PERF_THRESHOLDS.feedbackMs.fail, '包含素材确认的完整上屏超过硬上限')
-  })
+  }, verifyLayout)
 }
 
 async function pasteSchedule(a) {
-  const { w, monitor, call, raw, openOutput, log } = a
+  const { w, monitor, call, openOutput, log } = a
   await assertWindowsMuted(a.app, '主窗口加载后')
   assert.equal(await a.app.evaluate(({ app }) => app.getName()), 'SENN Studio')
   assert.equal(await w.title(), 'SENN Studio')
@@ -671,7 +693,14 @@ async function pasteSchedule(a) {
   await checkLayouts(true)
   await switchTools(a)
   await verifyMatchup(a, s.studio.book.events[0].currentId,
-    () => page.getByText('星火', { exact: true }).first().waitFor({ timeout: 5000 }))
+    () => page.getByText('星火', { exact: true }).first().waitFor({ timeout: 5000 }),
+    () => verifyOnAirLayout(a, page, s))
+  await finishSchedule(a, lines)
+}
+async function verifyOnAirLayout(a, page, s) {
+  const { w, monitor, call, log } = a
+  const button = (name) => w.getByRole('button', { name, exact: true })
+  const decision = w.getByRole('alertdialog')
   const onAir = await monitor()
   await button('计时').click()
   for (const id of ['dark', 'light']) {
@@ -750,6 +779,11 @@ async function pasteSchedule(a) {
   await button('设置').click()
   await w.locator('dialog.shade').waitFor({ state: 'detached' })
   await snapshot(a.app, w, 'settings')
+}
+async function finishSchedule(a, lines) {
+  const { w, monitor, call, raw, log } = a
+  const button = (name) => w.getByRole('button', { name, exact: true })
+  const decision = w.getByRole('alertdialog')
   await button('退出').click()
   await decision.getByRole('button', { name: '取消' }).click()
   assert((await monitor()).live.visible)

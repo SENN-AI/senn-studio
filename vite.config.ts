@@ -6,9 +6,15 @@ export default defineConfig(({ mode }) => ({
     react(),
     {
       name: 'legacy-regression',
+      apply: () => mode === 'legacy',
+      enforce: 'pre',
+      transform(css, id) {
+        // Preserve the old cascade: styles → legacy controls → schedule cards → motion.
+        if (id.endsWith('/src/today-layout.css')) return '@import "./product.css";\n' + css
+      },
       transformIndexHtml: {
         order: 'pre',
-        handler: (html) => (mode === 'legacy' ? html.replace('src/director/entry.tsx', 'src/main.tsx') : html),
+        handler: (html) => html.replace('src/director/entry.tsx', 'src/main.tsx'),
       },
     },
   ],

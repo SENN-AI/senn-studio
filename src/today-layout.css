@@ -1,0 +1,5 @@
+/* Existing broadcast layouts remain independent of console density. */
+.today-cards.count-1 { grid-template-columns:1fr; grid-template-rows:1fr; left:27%; right:27%; top:35%; bottom:20%; }
+.card-teams .team-logo { width:48px; height:56px; }
+.today-cards.count-2 { grid-template-rows:1fr; top:37%; bottom:20%; }
+.today-cards.count-3 .today-card:last-child { grid-column:1 / 3; width:calc(50% - 12px); justify-self:center; }

@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { maxDelay, maxSteps } from '../../server/broadcast/catalog.mjs';
+import { draftSaveFeedback } from '../shared/save-feedback';
 import { defaultProgram, listActions, localActions } from './model';
 import type { LocalAction, PanelProps, Program, Step } from './model';
 
-type EditorProps = Pick<PanelProps, 'eventId' | 'config' | 'onChange' | 'status' | 'notify'> & {
+type EditorProps = Pick<PanelProps, 'eventId' | 'config' | 'onChange' | 'status' | 'notify' | 'saveState'> & {
   execute: (id: string) => void;
 };
 
@@ -72,7 +73,7 @@ function StepFields({ step, update, prefix }: { step: Step; update: (value: Step
   </div>;
 }
 
-export function Actions({ eventId, config, onChange, status, execute, notify }: EditorProps) {
+export function Actions({ eventId, config, onChange, status, execute, notify, saveState }: EditorProps) {
   const [selected, setSelected] = useState('today');
   const [editing, setEditing] = useState<{ draft: Program; original: string }>();
   const draft = editing?.draft;
@@ -112,7 +113,7 @@ export function Actions({ eventId, config, onChange, status, execute, notify }: 
     onChange({ ...config, actions });
     setSelected(next.id);
     edit(null);
-    notify('已应用动作配置');
+    notify(draftSaveFeedback('已应用动作编排到草稿', saveState));
   }
 
   function remove() {
@@ -151,7 +152,7 @@ export function Actions({ eventId, config, onChange, status, execute, notify }: 
       <input value={program.label} maxLength={48} placeholder="快捷区显示名称"
         onChange={e => edit({ ...program, label: e.target.value })} />
     </label>}
-    <p>本地指令直接执行，不展开其他动作配置。急停始终立即执行，不参与编排。</p>
+    <p>动作中的本地步骤按默认功能直接执行，不会嵌套触发其他编排；「急停」始终立即生效，不能被改写。</p>
     <datalist id={prefix + '-scenes'}>{status?.overview?.scenes.map(scene => <option key={scene} value={scene} />)}</datalist>
     <datalist id={prefix + '-inputs'}>{status?.overview?.inputs.map(item => <option key={item.name} value={item.name} />)}</datalist>
     {program.steps.map((step, index) => <div className="bcast-step" key={index}>
@@ -167,18 +168,18 @@ export function Actions({ eventId, config, onChange, status, execute, notify }: 
       <StepFields step={step} prefix={prefix}
         update={value => steps(program.steps.map((item, i) => i === index ? value : item))} />
     </div>)}
-    {mapped && <p>{config.enabled ? '执行前会核对所有映射，预检失败会停止整个动作。' : '此动作需要开启 OBS 联动，关闭时可在失败后仅执行本地步骤。'}</p>}
+    {mapped && <p>{config.enabled ? '执行前会先检查目标 OBS 场景和来源是否存在，任一项缺失都会停止整个动作。' : '此动作包含 OBS 步骤，需要开启 OBS 联动；未开启时失败后可选择仅执行本地步骤。'}</p>}
     {issue && <p className="bcast-alert" role="alert">{issue}</p>}
     <div className="bcast-row">
       <button type="button" disabled={program.steps.length >= maxSteps}
         onClick={() => steps([...program.steps, { kind: 'local', action: 'show', delayMs: 0 }])}>+ 步骤</button>
       {draft ? <>
-        <button type="button" className="bcast-main" disabled={!!issue} onClick={apply}>应用</button>
+        <button type="button" className="bcast-main" disabled={!!issue} onClick={apply}>应用步骤</button>
         <button type="button" onClick={() => edit(null)}>放弃</button>
       </> : <>
         <button type="button" disabled={busy} onClick={() => execute(id)}>执行「{program.label}」</button>
         {saved && (confirm === stamp(id) ? <>
-          <button className="bcast-alert" type="button" onClick={remove}>{custom ? '确认删除' : '确认恢复'}</button>
+          <button className="bcast-alert" type="button" onClick={remove}>{custom ? '删除动作' : '恢复默认步骤'}</button>
           <button type="button" onClick={() => setConfirm('')}>取消</button>
         </> : <button type="button" onClick={() => setConfirm(stamp(id))}>{custom ? '删动作' : '恢复预设'}</button>)}
       </>}

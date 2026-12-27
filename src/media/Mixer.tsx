@@ -23,7 +23,7 @@ function Strip({ kind, panel }: { kind: Channel; panel: MediaPanelProps }) {
   const action = (op: string, value?: number | string) => send(command(op + ':' + kind, value));
   const position = current?.position ?? 0;
   const duration = current?.duration ?? 0;
-  const state = current ? states[current.state] : blocked ? '声源未选' : items.length ? '待播' : '空列表';
+  const state = current ? states[current.state] : blocked ? '未选中场音乐' : items.length ? '待播' : '空列表';
   return <section className="cspl-media-strip" aria-label={name}>
     <div className="cspl-media-line">
       <strong>{name}</strong>
@@ -62,7 +62,7 @@ export function Mixer(panel: MediaPanelProps & { embedded?: boolean }) {
   const { send, status } = panel;
   const active = channels.filter(kind => status?.channels[kind]);
   const muted = !!status?.muted && !status.cold;
-  const output = !status ? '等 OBS 回执' : status.cold ? '未播出' : muted ? '全静音' :
+  const output = !status ? '等待输出页回执' : status.cold ? '未播出' : muted ? '全静音' :
     active.length ? active.map(kind => names[kind]).join(' · ') : '空闲';
   return <section className="cspl-media cspl-media-mixer" aria-label="混音">
     <div className="cspl-media-line">
@@ -84,7 +84,7 @@ export function Mixer(panel: MediaPanelProps & { embedded?: boolean }) {
     {open && <>
       <div className="cspl-media-line">
         <Source {...panel} />
-        {!panel.embedded && <span>仅 OBS 出声 · 控制台静音</span>}
+        {!panel.embedded && <span>声音仅经 OBS 输出 · 控制台预览静音</span>}
       </div>
       <div className="cspl-media-strips">
         {channels.map(kind => <Strip key={kind} kind={kind} panel={panel} />)}

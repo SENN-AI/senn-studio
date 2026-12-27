@@ -60,8 +60,8 @@ function compareRow(
   let reason = '';
   if (multiple || candidates.length > 1) reason = '重复对阵，请逐场指定归属';
   else if (single && ((incoming.date && single.date !== incoming.date) || (incoming.time && single.time !== incoming.time))) {
-    reason = '时间变化，确认是延赛还是新增';
-  } else if (single && row.fields.bestOf && single.bestOf !== incoming.bestOf) reason = '赛制变化，请确认';
+    reason = '开赛时间有变，请确认是原场延赛还是新增一场';
+  } else if (single && row.fields.bestOf && single.bestOf !== incoming.bestOf) reason = '赛制有变，请确认是更新原场还是新增一场';
   const choice = decision ?? (reason ? '' : single ? 'match:' + single.id : 'new');
   const base = { incoming, line, candidates, reason, choice, changes: [] };
   if (choice === 'skip') return { ...base, action: '跳过' };

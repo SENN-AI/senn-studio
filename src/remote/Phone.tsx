@@ -14,7 +14,7 @@ import {
   Radio,
 } from 'lucide-react'
 import { getHoldingRemainingSeconds } from '../shared/state'
-import { titles, detail, pair } from './model'
+import { titles, detail, pair, describeRemoteScreen } from './model'
 import { useLink } from './link'
 import './phone.css'
 
@@ -116,29 +116,21 @@ function Phone() {
         : clock.status === 'paused'
           ? '已暂停'
           : '待开始'
-  const caption = stopped
-    ? '画面已收起'
-    : scene === 'game'
-      ? '比赛中'
-      : scene === 'matchup' && f
-        ? pair(f)
-        : scene === 'bp'
-          ? '地图 BP'
-          : scene === 'old'
-            ? '此前版本'
-            : '电脑画面'
-  const sub = stopped
-    ? '手动选择画面恢复'
-    : scene === 'game'
-      ? 'CSPL 包装已隐藏'
-      : scene === 'matchup'
-        ? '本场对阵'
-        : scene === 'bp' && f
-          ? pair(f)
-          : scene === 'old'
-            ? '与放行内容不同 · 选画面更新'
-            : '请在电脑核对'
-  const Symbol = scenes[scene as keyof typeof scenes] ?? (stopped ? OctagonPause : Radio)
+  const screen = describeRemoteScreen({
+    online,
+    unknown,
+    confirmed,
+    scene,
+    busy,
+    fixture: f,
+    timeLabel: s.confirmedAt ? timestamp(s.confirmedAt) : undefined,
+  })
+  const Symbol =
+    screen.icon === 'emergency'
+      ? OctagonPause
+      : screen.icon === 'other'
+        ? Radio
+        : scenes[screen.icon]
   const volume = slider ?? s.volume
   const panic = busy === 'emergency'
   const message = !online
@@ -194,18 +186,15 @@ function Phone() {
           <div className="display">
             <section className="screen">
               <div>
-                CSPL 输出 <span>{lost ? '未确认' : busy || !confirmed ? '等待确认' : '已确认'}</span>
+                输出回执 <span>{screen.badge}</span>
               </div>
-              <article key={lost ? 'lost' : scene}>
-                {lost ? (
+              <article key={screen.key}>
+                {screen.status === 'failed' ? (
                   <div>
-                    <b>{online ? '输出状态未知' : '手机已断线'}</b>
-                    <p>
-                      {s.confirmedAt ? '上次确认 ' + timestamp(s.confirmedAt) : '尚未确认'} ·{' '}
-                      {online ? '请核对 OBS' : '请用电脑操作'}
-                    </p>
+                    <b>{screen.caption}</b>
+                    <p>{screen.sub}</p>
                   </div>
-                ) : timer ? (
+                ) : screen.timer ? (
                   <>
                     <div>
                       <strong>{fmt}</strong>
@@ -216,8 +205,8 @@ function Phone() {
                 ) : (
                   <>
                     <div>
-                      <b>{caption}</b>
-                      <p>{sub}</p>
+                      <b>{screen.caption}</b>
+                      <p>{screen.sub}</p>
                     </div>
                     <Symbol size={42} />
                   </>
@@ -272,7 +261,7 @@ function Phone() {
                     <Icon />
                     <span>
                       {titles[k]}
-                      {k === 'game' ? <small>藏包装 · 停音</small> : !allowed && <small>未放行</small>}
+                      {k === 'game' ? <small>收画面 · 停提示音</small> : !allowed && <small>未放行</small>}
                     </span>
                   </button>
                 )
@@ -331,7 +320,7 @@ function Phone() {
         </section>
       )}
       <footer>
-        <p role="status" data-alert={!!(lost || locked)}>
+        <p role="status" data-alert={!!(lost || locked || (!busy && notice.startsWith('操作已取消')))}>
           {message}
         </p>
         <button
@@ -340,8 +329,8 @@ function Phone() {
           onClick={() => send('emergency')}
         >
           <OctagonPause size={22} />
-          {panic ? '急停中' : stopped && confirmed && online ? '已急停' : '急停'}
-          <small>{online ? '藏包装 · 停音' : '请用电脑'}</small>
+          {panic ? '急停中' : stopped && confirmed && online && !unknown ? '已急停' : '急停'}
+          <small>{online ? '收画面 · 停播音' : '请用电脑'}</small>
         </button>
       </footer>
     </>

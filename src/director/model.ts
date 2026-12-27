@@ -278,7 +278,8 @@ export function validateScene(data: Scene, exists: (s: string) => boolean) {
   const temp = data.temporary && !data.match.time
   const input = temp ? { ...data, match: { ...data.match, time: '00:00' } } : data
   const result = checkReadiness(input, input.template, exists)
+  const errors = result.errors.map((message) => message.replaceAll('挂机图', '中场画面'))
   if (data.template === 'bp' && !data.bp.maps[0]?.name)
     return { ...result, valid: false, errors: ['请先为本场导入完整 BP，并核对赛事七图池'] }
-  return result
+  return { ...result, errors }
 }

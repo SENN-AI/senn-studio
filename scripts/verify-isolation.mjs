@@ -289,7 +289,7 @@ async function reviewedChanges(startScenario) {
     await w.locator('.panic').click()
     await w.getByText(/此场次已移除/).waitFor()
     assert.equal(await input.inputValue(), text)
-    assert(await button('确认导入').isDisabled())
+    assert(await button('导入 BP').isDisabled())
     await button('返回').click()
     const prompt = w.getByRole('alertdialog')
     await prompt.getByRole('button', { name: '取消' }).click()

@@ -37,7 +37,7 @@ export async function verifySyncedOutput(startScenario) {
     }
     const prompt = w.getByRole('alertdialog')
     const next = await call('studio')
-    for (const label of ['显示原场已同步版…', '重播原场 BP…']) {
+    for (const label of ['显示原场画面…', '重播原场 BP…']) {
       await click(label)
       await prompt.getByText(/只恢复已同步/).waitFor()
       await prompt.getByRole('button', { name: '取消' }).click()
@@ -112,7 +112,7 @@ export async function verifyStaging(startScenario) {
     await until(async () => !(await monitor()).live.visible, '急停隐藏开场')
     await click('赛程')
     await click('清 BP')
-    await click('确认清除')
+    await click('清除 BP')
     const first = (s) => s.studio.book.events[0].matches[0]
     await until(async () => !first(await call('studio')).bp, '保存清 BP')
     const edited = await call('studio')

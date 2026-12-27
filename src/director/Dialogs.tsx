@@ -203,7 +203,7 @@ export function ThemeColor({
                 onChange={(e) => edit(e.target.value)}
               />
             </label>
-            {!valid && <small id="color-hint">请填 6 位十六进制色值，如 #ff5a00。</small>}
+            {!valid && <small id="color-hint">请填写 6 位十六进制色值，例如 #ff5a00。</small>}
             {['红', '绿', '蓝'].map((channel, i) => {
               const start = 1 + i * 2
               const amount = parseInt(color.slice(start, start + 2), 16)
@@ -236,7 +236,7 @@ export function ThemeColor({
                   cancel()
                 }}
               >
-                应用
+                应用主题色
               </button>
             </footer>
           </StudioDialog>

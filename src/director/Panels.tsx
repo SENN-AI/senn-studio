@@ -53,7 +53,7 @@ function ImageField({
             }
             current.current(url)
           } catch (error) {
-            c.notify(String(error))
+            c.notify(error instanceof Error ? error.message : String(error))
           } finally {
             setBusy(false)
           }
@@ -116,13 +116,13 @@ export function Library({ s, c, mixer, view, select }: Props & {
     if (!remove && list.some((a) => a.id !== item.id && names(a).some((n) => names(item).includes(n))))
       return c.notify('名称或别名重复')
     if (remove && studio.book.events.some((e) => e.mapIds.includes(item.id) || e.teamIds.includes(item.id)))
-      return c.notify('仍在赛事名单或七图池中，请先在赛事设置移除')
+      return c.notify('「' + name + '」仍在赛事参赛队或七图池中使用，请先到「赛程 → 赛事设置」取消勾选后再移出')
     if (
       remove &&
       !(await c.confirmEdit({
-        title: '移出素材库？',
-        message: '将移出「' + name + '」，已传文件与在播快照保留。',
-        action: '移出',
+        title: '移出素材列表？',
+        message: '将从素材列表移出「' + name + '」，本地已上传文件与当前在播画面不变，可撤销恢复。',
+        action: '移出素材',
         danger: true,
       }))
     )
@@ -131,7 +131,7 @@ export function Library({ s, c, mixer, view, select }: Props & {
     if (!remove) next.push({ ...item, name })
     c.change({ ...studio, library: { ...studio.library, [type]: next } })
     edit(undefined)
-    c.notify(remove ? '已移出，可撤销' : '已更新素材草稿')
+    c.notify(remove ? '已从草稿移出「' + name + '」，可撤销恢复' : '素材已更新到草稿，当前在播画面不变')
   }
   return (
     <section className="subpage library ticket-page" data-library={type} data-keep-awake={!!q}>
@@ -162,10 +162,10 @@ export function Library({ s, c, mixer, view, select }: Props & {
               <Search aria-hidden="true" />
               <input
                 type="search"
-                aria-label="搜名称或别名"
+                aria-label="搜索名称或别名"
                 value={q}
                 onChange={(e) => filter(e.target.value)}
-                placeholder="搜名称或别名"
+                placeholder="搜索名称或别名"
               />
             </label>
             <button
@@ -212,6 +212,7 @@ export function Library({ s, c, mixer, view, select }: Props & {
                     <label>
                       播出名
                       <input
+                        placeholder="留空则使用队名"
                         value={draft.displayName || ''}
                         onChange={(e) => edit({ ...draft, displayName: e.target.value })}
                       />
@@ -219,6 +220,7 @@ export function Library({ s, c, mixer, view, select }: Props & {
                     <label>
                       简称
                       <input
+                        placeholder="窄位缩略显示，选填"
                         value={draft.shortName || ''}
                         onChange={(e) => edit({ ...draft, shortName: e.target.value })}
                       />
@@ -279,8 +281,8 @@ export function Library({ s, c, mixer, view, select }: Props & {
             {!list.length && (
               <p className="library-empty">
                 {type === 'teams'
-                  ? '暂无战队。粘贴赛程可使用临时队。'
-                  : '暂无地图，添加后到赛事设置选七图池。'}
+                  ? '暂无战队。直接导赛程时会先按临时队排赛，也可在此提前录入队名和队标。'
+                  : '暂无地图，添加后请到「赛程 → 赛事设置」勾选七图池。'}
               </p>
             )}
             {!!list.length && !matches.length && (
@@ -481,7 +483,7 @@ export function BrandPanel({ s, c, patch }: Props) {
           {holding.matches.slice(0, holding.matchCount).map((m, i) => (
             <div key={i} className="inline">
               <select
-                aria-label={'中场场次' + i}
+                aria-label={'中场第 ' + (i + 1) + ' 场'}
                 value={m.id}
                 onChange={(e) => {
                   const match = activeEvent(s.studio.book).matches.find((x) => x.id === e.target.value)

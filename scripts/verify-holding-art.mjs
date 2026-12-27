@@ -164,7 +164,7 @@ export async function verifyHoldingArt(a, root) {
   await action('show')
   const { live } = await ack('schema 1 holding')
   assert(live.visible && live.revision === 3 && !('season' in live))
-  await w.getByRole('button', { name: 'PGM 对比' }).click()
+  await w.getByRole('button', { name: '画面对比' }).click()
   const compare = w.getByRole('dialog', { name: '画面对比' })
   for (const screen of [page, compare.locator('.screen[title="当前输出版本"]')]) {
     const holding = screen.locator('.custom-brand .holding-screen')

@@ -159,7 +159,7 @@ export function remoteDesk({ get, check, output, clock, broadcast, publish, hide
     const cues = /** @type {Array<'pause' | 'victory'>} */ (['pause', 'victory']).filter((k) => {
       const list = available(media, k)
       const valid = list.every((t) => exists(t.url))
-      if (!valid) notes.push((k === 'pause' ? '暂停曲' : '胜利曲') + ' · 文件缺失，暂不放行')
+      if (!valid) notes.push((k === 'pause' ? '暂停曲' : '胜局曲') + ' · 文件缺失，暂不放行')
       return list.length && valid
     })
     return {
@@ -396,12 +396,12 @@ export function remoteDesk({ get, check, output, clock, broadcast, publish, hide
         stop = /** @type {'pause' | 'victory'} */ (action.split(':')[1])
         if (!current.cues.includes(stop)) return false
         mix(action)
-        label = stop === 'pause' ? '停止暂停曲' : '停止胜利曲'
+        label = stop === 'pause' ? '停止暂停曲' : '停止胜局曲'
       } else if (!stopped && current.cues.includes(/** @type {'pause' | 'victory'} */ (action))) {
         if (s.playing === action || !inspect(current.studio).cues.includes(/** @type {'pause' | 'victory'} */ (action))) return false
         play = /** @type {'pause' | 'victory'} */ (action)
         mix(play, current.media, volume)
-        label = action === 'pause' ? '播放暂停曲' : '播放胜利曲'
+        label = action === 'pause' ? '播放暂停曲' : '播放胜局曲'
       } else return false
     } catch {
       invalidate()

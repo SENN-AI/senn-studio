@@ -197,7 +197,12 @@ function Rows({ panel, kind, query }: { panel: MediaPanelProps; kind: Channel; q
             action={() => shift(index, index - 1)}><ChevronUp /></IconButton>
           <IconButton title={'下移 ' + item.name} disabled={!!query || index === items.length - 1}
             action={() => shift(index, index + 1)}><ChevronDown /></IconButton>
-          <button type="button" aria-pressed={excluded} onClick={() => change({ visible: excluded })}>
+          <button
+            type="button"
+            aria-pressed={excluded}
+            title={excluded ? '恢复参与该列表播放' : '停用后不参与播放，保留文件'}
+            onClick={() => change({ visible: excluded })}
+          >
             {excluded ? '恢复' : '停用'}
           </button>
         </div>
@@ -218,8 +223,8 @@ export function MediaPanel(panel: MediaPanelProps & { selection?: { kind: Channe
   return <section className="cspl-media cspl-media-panel" aria-label="播放列表" data-keep-awake={!!query}>
     <div className="cspl-media-line">
       <strong className="cspl-media-title">播放列表</strong>
-      <span>控制台静音 · 仅 OBS 出声</span>
-      <span className="cspl-media-grow">{!status ? '等 OBS 回执' : status.cold ? '未播出' : status.muted ? '已全静音' : ''}</span>
+      <span>控制台预览静音 · 声音仅经 OBS 输出</span>
+      <span className="cspl-media-grow">{!status ? '等待输出页回执' : status.cold ? '未播出' : status.muted ? '已全静音' : ''}</span>
     </div>
     <Warning {...panel} />
     <div className="cspl-media-tabs" role="group" aria-label="媒体分类">
@@ -229,7 +234,7 @@ export function MediaPanel(panel: MediaPanelProps & { selection?: { kind: Channe
     <PlaylistSettings panel={panel} kind={kind} />
     <FilePicker key={'upload-' + kind + panel.uploads?.scope} panel={panel} kind={kind} />
     <div className="cspl-media-line">
-      <input className="cspl-media-search" type="search" aria-label="搜索素材" placeholder="搜名称或分组"
+      <input className="cspl-media-search" type="search" aria-label="搜索素材" placeholder="搜索名称或分组"
         value={query} onChange={event => setQuery(event.currentTarget.value)} />
       <span>{tracks(config, kind).length} / {fileLimit(kind)}</span>
       {kind === 'video' && <button type="button" disabled={!status?.channels.video || available(config, kind).length < 2}

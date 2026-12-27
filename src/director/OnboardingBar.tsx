@@ -71,16 +71,16 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
 
   async function copyOutputAddress() {
     if (!outputUrl) {
-      c.notify('等待服务提供源地址')
+      c.notify('等待本机服务就绪后获取源地址')
       return
     }
     try {
       await navigator.clipboard.writeText(outputUrl)
       setCopyState('copied')
-      c.notify('已复制源地址')
+      c.notify('已复制 OBS 来源地址')
     } catch {
       setCopyState('failed')
-      c.notify('剪贴板不可用，请到「设置 → 开播连接」复制')
+      c.notify('剪贴板不可用，请到「设置 → 开播连接」手动复制')
     }
     window.clearTimeout(copyTimer.current)
     copyTimer.current = window.setTimeout(() => setCopyState('idle'), 2600)
@@ -108,7 +108,7 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
     done ? 'done' : current === step ? 'current' : 'todo'
   const copyLabel =
     copyState === 'copied'
-      ? '已复制 ✓'
+      ? '已复制地址'
       : copyState === 'failed'
         ? '复制失败'
         : '复制源地址'
@@ -150,7 +150,7 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
                 </span>
               )}
             </div>
-            <p>{hasMatch ? `已有 ${event.matches.length} 场` : '导赛程，或先建临时场'}</p>
+            <p>{hasMatch ? `已有 ${event.matches.length} 场` : '批量导赛程，或先建一场临时对阵'}</p>
           </div>
         </li>
         <li
@@ -164,13 +164,13 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
           </span>
           <div className="onboarding-copy">
             <div className="onboarding-title">
-              <b>接 OBS 源</b>
+              <b>接入 OBS 来源</b>
               {!obsConnected && (
                 <button
                   type="button"
                   className={current === 2 ? 'primary' : undefined}
                   disabled={!outputUrl}
-                  title={outputUrl || '等待服务提供源地址'}
+                  title={outputUrl || '等待本机服务就绪后获取源地址'}
                   aria-live="polite"
                   onClick={() => void copyOutputAddress()}
                 >
@@ -180,8 +180,8 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
             </div>
             <p>
               {obsConnected
-                ? 'OBS 源已连'
-                : 'OBS 加浏览器源 → 贴地址 → 1080p 勾控音'}
+                ? '输出页已接入'
+                : '在 OBS 添加浏览器来源并粘贴地址（1920×1080，勾选「通过 OBS 控制音频」）'}
             </p>
           </div>
         </li>
@@ -198,7 +198,7 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
             <div className="onboarding-title">
               <b>试一次上屏</b>
             </div>
-            <p>{aired ? liveAired && c.online ? '画面已上屏' : '本次已试播' : '点右侧「上屏」测画面'}</p>
+            <p>{aired ? liveAired && c.online ? '画面已上屏' : '本次已试播' : '在右侧点「上屏」试播，再到 OBS 核对画面与声音'}</p>
           </div>
         </li>
       </ol>

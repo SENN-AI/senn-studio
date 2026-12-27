@@ -117,9 +117,9 @@ export function RemoteSettings({ c }: { c: Control }) {
       }}
     >
       <summary>手机遥控</summary>
-      <p>仅限同一可信局域网 1 台手机；退出应用或关闭遥控即撤权，不控 OBS 场景、推流或录制。</p>
+      <p>仅允许同一可信局域网内 1 台手机控制；退出软件或关闭遥控会立即收回控制权，不控制 OBS 场景、推流或录制。</p>
       {!state?.enabled && !state?.starting && (
-        <p>自动模式会联网签发证书，公开随机域名和局域网地址；比赛资料与控制仅在本地传输。</p>
+        <p>自动模式会联网签发 HTTPS 证书并公开随机域名与局域网地址；比赛资料和控制指令仅在现场局域网传输。</p>
       )}
       {error && <p role="alert">{error}</p>}
       {state?.notice && <p role="status">{state.notice}</p>}
@@ -153,7 +153,7 @@ export function RemoteSettings({ c }: { c: Control }) {
             </b>
             {phone?.approved && (
               <button onClick={() => act('revoke')} disabled={busy}>
-                撤权
+                收回控制权
               </button>
             )}
             <button onClick={() => act('disable')} disabled={busy}>
@@ -199,11 +199,11 @@ export function RemoteSettings({ c }: { c: Control }) {
                   </div>
                 </>
               )}
-              <small>{state.origin}　·　打不开时请核对同网、证书信任与网络隔离。</small>
+              <small>{state.origin}　·　手机打不开时，请检查是否同局域网、证书已信任且未开启客户端隔离。</small>
             </div>
           </div>
           {phone?.approved && !state.approved ? (
-            <p role="alert">资料已变，仅留急停。请撤权后重新配对。</p>
+            <p role="alert">本场资料已修改，手机端仅保留急停。请点击「收回控制权」后重新扫码配对。</p>
           ) : (
             <>
               <Scope label={state.approved ? '本场范围' : '允许范围'} slot={state.current} />
@@ -223,7 +223,7 @@ export function RemoteSettings({ c }: { c: Control }) {
                     disabled={busy || (!state.allowed && !state.next.actions.includes('matchup'))}
                     onClick={() => (state.allowed ? act('withdraw') : act('next', state.next))}
                   >
-                    {state.allowed ? '撤下场权' : '允许切下场'}
+                    {state.allowed ? '取消下场授权' : '允许切下场'}
                   </button>
                 </>
               )}

@@ -10,7 +10,7 @@ function Diagnostic({ info }: { info: Overview }) {
       <div><small>画布 / 输出</small><strong>{info.width}×{info.height} / {info.outputWidth}×{info.outputHeight}</strong></div>
       <div><small>实测 / 设定帧率</small><strong>{info.activeFps.toFixed(1)} / {info.fps.toFixed(1)} FPS</strong></div>
     </div>
-    {info.streaming!==undefined&&<small>检查时　{info.streaming?'推流中':'未推流'}　{info.recording===undefined?'':info.recording?'正在录制':'未录制'}</small>}
+    {info.streaming!==undefined&&<small>上次检查时 OBS 状态：{info.streaming?'推流中':'未推流'}{info.recording===undefined?'':' · '+(info.recording?'正在录制':'未录制')}（本软件不会控制推流或录制）</small>}
     {info.stale && <p className="bcast-alert">上次检查结果已过期，请重新检查连接以更新列表。</p>}
     <details open>
       <summary>{info.scenes.length} 个场景 · {info.inputs.length} 个来源</summary>
@@ -74,14 +74,14 @@ function Sources({ config, onChange, status, outputUrl, execute }: ConnectionPro
       <p>当前来源　{result.width ?? '默认'} × {result.height ?? '默认'} · {result.fps ? `${result.fps} FPS` : '默认帧率'}
         {' · '}{result.obsAudio ? 'OBS 控制音频' : '未交给 OBS 控制音频'} · {result.visible ? '可见' : '隐藏'}</p>
       {confirmation && confirmation === result.fingerprint ? <>
-        <p>将更新「{sourceName}」的上述设置，其他引用它的场景也会受影响。来源可能重新加载。</p>
+        <p>将覆盖「{sourceName}」的上述设置（其他引用该来源的场景也会同步变化，来源可能短暂重新加载）。</p>
         <div className="bcast-row">
-          <button type="button" disabled={!ready} className="bcast-alert" onClick={() => write('obs:repair')}>确认覆盖设置</button>
+          <button type="button" disabled={!ready} className="bcast-alert" onClick={() => write('obs:repair')}>覆盖来源设置</button>
           <button type="button" onClick={() => setConfirmation('')}>取消</button>
         </div>
       </> : <div><button type="button" disabled={!ready} onClick={() => setConfirmation(result.fingerprint ?? '')}>修复来源…</button></div>}
     </>}
-    <small>检查不会改动场景或来源。设置匹配后仍需核对 OBS 画面和音轨。</small>
+    <small>检查来源只读不写，不会改动 OBS 场景或来源；设置匹配后仍请在 OBS 核对实际画面与录制音轨。</small>
   </div>;
 }
 
@@ -151,7 +151,7 @@ export function Connection(props: ConnectionProps) {
         </label>
         <button type="button" disabled={busy || !password} onClick={() => void updatePassword(password)}>保存密码</button>
         {clearing ? <>
-          <button type="button" disabled={busy} className="bcast-alert" onClick={() => void updatePassword('')}>确认清除</button>
+          <button type="button" disabled={busy} className="bcast-alert" onClick={() => void updatePassword('')}>清除已存密码</button>
           <button type="button" onClick={() => setClearing(false)}>取消</button>
         </> : <button type="button" disabled={busy || !!password} onClick={() => setClearing(true)}>清除密码</button>}
       </div>

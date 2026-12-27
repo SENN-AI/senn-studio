@@ -23,7 +23,7 @@ function Receipt({ status, execute }: { status: BroadcastStatus | null; execute:
       </div>)}
     </div>
     {(status?.canRetry || status?.canLocal) && <>
-      <small>仅恢复本次回执中的步骤；重试不补跑未执行步骤，新动作会替换回执。</small>
+      <small>仅针对本次回执恢复：「重试失败步」只重跑失败步，不补跑后续跳过步骤；执行新动作会替换回执。</small>
       <div className="bcast-row">
         {status.canRetry && <button type="button" disabled={!!status.busy} onClick={() => void execute('retry', { recoveryId: status.recoveryId })}>重试失败步</button>}
         {status.canLocal && <button type="button" disabled={!!status.busy} onClick={() => void execute('local-only', { recoveryId: status.recoveryId })}>仅跑剩余本地步</button>}

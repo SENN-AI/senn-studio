@@ -106,7 +106,7 @@ export function createStore({ get, commit, dataDir }) {
     state = /** @type {ActiveState} */ (get())
     // A read-only window never owns a complete, writable event book.
     const base = 'miniRevision' in next ? undefined : revisions.get(revision)
-    if (!base) throw Object.assign(Error('草稿版本已过期，请重试合并最新资料'), { code: 'EXPIRED', missingBase: true })
+    if (!base) throw Object.assign(Error('本地草稿版本已过期，请重试以合并最新资料'), { code: 'EXPIRED', missingBase: true })
     if (importEvent !== undefined) {
       const origin = base.book.events.find((event) => event.id === importEvent)
       const current = state.studio.book.events.find((event) => event.id === importEvent)
@@ -123,11 +123,11 @@ export function createStore({ get, commit, dataDir }) {
       !keyed(studio.library.teams) ||
       !keyed(studio.library.maps)
     )
-      throw Error('赛事或资料库结构无效')
+      throw Error('赛事或素材资料结构异常，已阻止写入')
     const history = { ...state.history }
     for (const event of studio.book.events) {
       if (!keyed(event.matches) || new Set(event.mapIds).size !== 7 || event.mapIds.length !== 7)
-        throw Error('场次编号重复或地图池不足七张')
+        throw Error('场次编号重复或赛事七图池不足 7 张地图，已阻止写入')
       const previous = state.studio.book.events.find((e) => e.id === event.id)
       if (!previous || same(previous.matches, event.matches)) continue
       const before = new Map(previous.matches.map((m) => [m.id, m]))

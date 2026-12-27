@@ -24,7 +24,7 @@ function contains(root: string, file: string) {
 export function separate(first: string, second: string) {
   const real = (dir: string): string => {
     if (fs.existsSync(dir)) return fs.realpathSync(dir)
-    if (path.dirname(dir) === dir) throw Error('资料盘不可用')
+    if (path.dirname(dir) === dir) throw Error('目标磁盘不可用，请检查磁盘连接后重试')
     return path.join(real(path.dirname(dir)), path.basename(dir))
   }
   const left = real(path.resolve(first)),
@@ -43,7 +43,7 @@ async function inventory(root: string) {
   async function visit(rel: string) {
     const file = path.join(root, rel)
     const info = await lstat(file)
-    if (info.isSymbolicLink()) throw Error('资料包含链接，请先使用普通目录的备份')
+    if (info.isSymbolicLink()) throw Error('资料目录包含快捷方式或符号链接，无法校验，请改用普通文件夹备份')
     if (info.isFile()) {
       if (
         rel.startsWith('data' + path.sep + 'assets' + path.sep) &&
@@ -53,7 +53,7 @@ async function inventory(root: string) {
       out[rel] = await digest(file)
       return
     }
-    if (!info.isDirectory()) throw Error('异常资料文件')
+    if (!info.isDirectory()) throw Error('资料目录包含无法识别的特殊文件，已停止操作')
     for (const next of (await readdir(file)).sort()) await visit(path.join(rel, next))
   }
   await visit('data')
@@ -83,9 +83,9 @@ export async function copyLibrary(from: string, into: string) {
   let missing = 0
   for (const ref of new Set(refs)) {
     const decoded = decodeURIComponent(ref)
-    if (!mediaPath(decoded.slice(7))) throw Error('素材类型或引用不合法')
+    if (!mediaPath(decoded.slice(7))) throw Error('资料中包含不支持的素材路径或格式，未切换资料库')
     const file = path.resolve(stage, 'data', '.' + decoded)
-    if (!contains(path.join(stage, 'data', 'assets'), file)) throw Error('素材引用超出资料目录')
+    if (!contains(path.join(stage, 'data', 'assets'), file)) throw Error('资料中的素材路径超出本机资料目录，已拒绝读取')
     if (!(await stat(file).catch(() => null))?.isFile()) missing++
   }
   await rename(stage, dest)

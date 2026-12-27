@@ -34,7 +34,7 @@ export function EventSettings({ action, event, library, accept, cancel }: Props)
   const required = new Set(matches.flatMap(m => [m.teamA.libraryId, m.teamB.libraryId]));
   const stale = action === 'settings' && ['name', 'season', 'defaultStage', 'defaultMode', 'teamIds', 'mapIds']
     .some(k => JSON.stringify(initial[k]) !== JSON.stringify(event[k]));
-  const invalid = stale ? '配置已在别处变更，请返回重新打开'
+  const invalid = stale ? '赛事配置已在另一窗口更新，请返回后重新打开再修改'
     : !name.trim() ? '请填写赛事名称'
     : !validPool(settings, library) || new Set(mapItems.map(m => keyOf(m.name))).size !== 7 ? '请选择七张名称不同的地图' : '';
   const incompatible = matches.filter(m => m.bp && bpProblem(m, settings, library)).length;
@@ -48,9 +48,9 @@ export function EventSettings({ action, event, library, accept, cancel }: Props)
 
   return <section className="ss-surface ss-stack" data-entry="event" data-keep-awake="true" data-unsaved={settings !== initial && JSON.stringify(settings) !== JSON.stringify(initial)}>
     <div className="ss-bar"><h3>{labels[action]}</h3>
-      {action === 'copy' && <small>沿用赛事配置，新赛季不带入场次和 BP。</small>}
+      {action === 'copy' && <small>将沿用当前赛事的七图池、包装与音视频配置，新赛季不带入已有场次和 BP。</small>}
       <button className="ss-end" onClick={cancel}>返回</button>
-      <button className="ss-primary" disabled={!!invalid} onClick={save}>{action === 'settings' ? '应用设置' : '创建并切换'}</button>
+      <button className="ss-primary" disabled={!!invalid} onClick={save}>{action === 'settings' ? '应用赛事设置' : '创建并切换'}</button>
     </div>
     <div className="ss-fields">
       <label>赛事名称<input value={name} placeholder="赛事名称" onChange={e => patch({ name: e.target.value })} /></label>

@@ -71,16 +71,22 @@ export function Settings({
       if (key === 'update') setUpdate(result as typeof update)
       else if (key === 'showKey') {
         await navigator.clipboard.writeText(String(result))
-        c.notify('密钥已复制，请勿分享')
+        c.notify('已复制本机控制密钥，请勿分享给他人或转发到公网')
       } else if (typeof result === 'string' && result) c.notify(result)
       if (key === 'settings') {
         setDraft(undefined)
-        c.notify('本机设置已保存，请在开播检查核对快捷键')
+        c.notify('本机设置已保存，可在上方「开播检查」核对快捷键是否冲突')
       }
       reload(key === 'settings' ? result as Machine : undefined)
     } catch (e) {
       if (key === 'settings') reload()
-      c.notify(key === 'update' ? '检查更新失败，请确认网络后重试。' : String(e))
+      c.notify(
+        key === 'update'
+          ? '检查更新失败，请确认网络畅通后重试。'
+          : e instanceof Error
+            ? e.message
+            : String(e),
+      )
     } finally {
       lock('')
     }
@@ -129,33 +135,34 @@ export function Settings({
             <Copy />
             复制源地址
           </button>
-          <small>浏览器源 · 1920×1080 · 60 FPS · 勾「通过 OBS 控制音频」</small>
+          <small>OBS 浏览器来源建议：1920×1080、60 FPS，勾选「通过 OBS 控制音频」，关闭「不可见时关闭来源」</small>
         </div>
         <details open>
           <summary>开播检查</summary>
           <div className="checks">
             <span data-ok={c.online}>{c.online ? '服务正常' : '服务断开'}</span>
-            <span data-ok={!!m?.connected}>{m?.connected ? '输出已接入' : '未接 OBS 浏览器源'}</span>
+            <span data-ok={!!m?.connected}>{m?.connected ? '输出已接入' : '等待输出页接入'}</span>
             <span data-ok={!!m?.connected && !!m.receipt && !m.receipt.error}>
               {m?.receipt
-                ? '版本 ' +
+                ? '输出回执：版本 ' +
                   m.receipt.revision +
                   ' · ' +
                   m.receipt.fps +
                   ' FPS · ' +
                   (m.receipt.delay ?? '—') +
                   ' ms'
-                : '无画面回执'}
+                : '尚无输出页回执'}
             </span>
             <span data-ok={!lowSpace}>可用空间 {info.freeGB} GB</span>
           </div>
+          <small>以上状态仅说明输出页接入与信号接收情况；正式播出前请在 OBS 核对实际画面与录制音轨。</small>
           {[
             ...new Set([...(m?.errors ?? []), ...(m?.warnings ?? [])]),
             info.warning,
             m?.receipt?.error,
             m?.media?.warning,
-            info.conflicts.length ? '快捷键冲突 ' + info.conflicts.join('、') : '',
-            lowSpace ? '资料磁盘空间不足' : '',
+            info.conflicts.length ? '快捷键冲突：' + info.conflicts.join('、') + '，请换用未占用组合键' : '',
+            lowSpace ? '资料所在磁盘剩余空间不足 2 GB，请及时清理或迁移资料目录，避免保存失败。' : '',
           ]
             .filter(Boolean)
             .map((item) => (
@@ -183,6 +190,7 @@ export function Settings({
             run={c.run}
             outputUrl={m?.outputUrl || ''}
             notify={c.notify}
+            saveState={{ online: c.online, blocked: Boolean(c.error), conflict: Boolean(c.conflict) }}
           />
         </details>
         <RemoteSettings c={c} />
@@ -228,15 +236,15 @@ export function Settings({
           <p>{info.root}</p>
           <fieldset className="inline" disabled={busy}>
             {[
-              ['folder', '打开目录'],
-              ['backup', '备份数据'],
-              ['relocate', '迁移目录'],
-              ['migrate', '导入备份'],
-              ['diagnostics', '导出日志'],
-            ].map(([id, label]) => (
+              ['folder', '打开资料目录', '打开中…'],
+              ['backup', '备份数据', '备份中…'],
+              ['relocate', '迁移资料目录', '准备迁移…'],
+              ['migrate', '导入备份', '校验导入中…'],
+              ['diagnostics', '导出脱敏日志', '导出中…'],
+            ].map(([id, label, working]) => (
               <button key={id} aria-busy={pending === id} onClick={() => command(id)}>
                 <FolderOpen />
-                {pending === id ? '处理中…' : label}
+                {pending === id ? working : label}
               </button>
             ))}
           </fieldset>
@@ -269,12 +277,12 @@ export function Settings({
                 </details>
               )}
               <button disabled={busy} onClick={() => command('releases')}>
-                查看 Releases
+                前往 GitHub 下载页
               </button>
             </>
           )}
         </details>
-        <p>空闲关闭末窗自动退出；播出、计时、OBS 接入、遥控或全局快捷键启用时留在托盘。</p>
+        <p>空闲时关闭最后一个窗口会自动退出；正在播出、中场计时、输出页或 OBS 已接入、开启手机遥控或全局快捷键时，关窗后会留在托盘。</p>
         <div className="inline">
           {!new URLSearchParams(location.search).has('editor') && (
             <button onClick={() => desktop.command('background')}>收进托盘</button>
@@ -368,7 +376,7 @@ export function Settings({
           )}
           {info.external && (
             <div className="inline">
-              <code>POST /api/trigger　Authorization Bearer　</code>
+              <code>本机触发接口：POST /api/trigger（Header 携带 Authorization: Bearer 密钥）</code>
               <button disabled={busy} onClick={() => command('showKey')}>
                 复制密钥
               </button>
@@ -378,7 +386,7 @@ export function Settings({
                   if (
                     await c.ask({
                       title: '更换本机控制密钥？',
-                      message: '旧密钥立即失效，外部设备需重配新密钥。',
+                      message: '更换后旧密钥会立即失效，Stream Deck / Companion 等外部设备需重新填入新密钥。',
                       action: '更换密钥',
                       danger: true,
                     })

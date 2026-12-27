@@ -100,7 +100,7 @@ function restoreLabel(live) {
 }
 
 /** @type {Record<string, string>} */
-const actionNames = { ...actionLabels, game: '进入比赛', pause: '播放暂停曲', victory: '播放胜利曲' }
+const actionNames = { ...actionLabels, game: '进入比赛', pause: '播放暂停曲', victory: '播放胜局曲' }
 /** @type {(value: string) => import('node:buffer').Buffer} */
 const hash = (value) => createHash('sha256').update(value).digest()
 /** @type {(a: string, b: string) => boolean} */
@@ -163,11 +163,12 @@ export function installDirector(ctx) {
   /**
    * @param {string} action
    * @param {CheckState} [s]
+   * @param {boolean} [hidden]
    * @returns {CheckResult}
    */
-  function check(action, s = get()) {
+  function check(action, s = get(), hidden = false) {
     const draft = scene(s.studio, s.draft, action)
-    const { errors, warnings } = readiness(action, s, draft)
+    const { errors, warnings } = readiness(action, s, draft, hidden)
     const proof = hash(JSON.stringify([action, contentFingerprint(draft), warnings])).toString('hex')
     return { draft, errors, warnings, proof }
   }
@@ -175,8 +176,9 @@ export function installDirector(ctx) {
    * @param {string} action
    * @param {CheckState} s
    * @param {Scene} draft
+   * @param {boolean} [hidden]
    */
-  function readiness(action, s, draft) {
+  function readiness(action, s, draft, hidden = false) {
     const result = validateScene(draft, exists)
     const event = activeEvent(s.studio.book)
     if (['matchup', 'bp'].includes(action) && event.matches.find((m) => m.id === event.currentId)?.disposition)
@@ -187,7 +189,11 @@ export function installDirector(ctx) {
       s.live.eventId &&
       (s.live.eventId !== draft.eventId || s.live.match.id !== draft.match.id)
     )
-      warnings.unshift('正在播出另一场，确认替换画面？')
+      warnings.unshift(
+        hidden
+          ? '当前正在播出「' + outputLabel(s.live) + '」，继续将更新输出页为「' + outputLabel(draft) + '」并立即隐藏当前在播画面。'
+          : '当前正在播出「' + outputLabel(s.live) + '」，继续将立即替换为「' + outputLabel(draft) + '」并播出。',
+      )
     return { errors: result.errors, warnings }
   }
   /**
@@ -211,8 +217,8 @@ export function installDirector(ctx) {
       warnings,
       proof,
       confirmation: action === 'show'
-        ? { title: '显示另一场已同步画面？', action: '显示已同步版' }
-        : { title: '重播另一场 BP？', action: '重播已同步 BP' },
+        ? { title: '显示另一场已同步画面？', action: '显示原场画面' }
+        : { title: '重播另一场 BP？', action: '重播原场 BP' },
     }
   }
   /**
@@ -258,7 +264,7 @@ export function installDirector(ctx) {
         state = { ...state, live: { ...state.live, visible: true } }
       }
       if (!Object.hasOwn(scenes, target)) continue
-      const item = check(target, state)
+      const item = check(target, state, !!payload.hidden)
       checks.push(item)
       const next = publication(state, item.draft, payload.hidden)
       if (next) state = { ...state, live: next.live, liveMedia: next.liveMedia }
@@ -273,7 +279,7 @@ export function installDirector(ctx) {
   function publish(action, payload, approvedStudio) {
     const current = get()
     const state = approvedStudio ? { ...current, studio: approvedStudio } : current
-    const { draft, errors, warnings, proof } = check(action, state)
+    const { draft, errors, warnings, proof } = check(action, state, !!payload.hidden)
     if (errors.length) throw Error(errors.join('，'))
     if (warnings.length && !payload.approved?.includes(proof)) throw Error('内容已变化，请重新核对素材和场次')
     const next = publication(state, draft, payload.hidden)
@@ -552,7 +558,7 @@ export function installDirector(ctx) {
       })
     try {
       if (action === 'restore') {
-        if (broadcast.status().busy) throw Error('请等待当前动作完成或执行紧急停止')
+        if (broadcast.status().busy) throw Error('当前有动作正在执行，请稍候完成或点「急停」中断')
         const old = get().previousLive
         if (!old || !canRestore(old) || old.revision !== payload.expected) throw Error('上一版已经变化')
         const media = get().previousMedia ?? emptyPlayback()
@@ -569,7 +575,7 @@ export function installDirector(ctx) {
         cancelBp()
         commit({ previousLive: null, previousMedia: null, liveMedia: media, live })
         epoch++
-        broadcast.cancelActive('已恢复上一版，原动作回执已失效')
+        broadcast.cancelActive('已回退到上一版画面，原动作回执已失效')
         playback = restored
         command('stop:bp')
         command('stop:holding')
@@ -582,7 +588,7 @@ export function installDirector(ctx) {
         const syncOnly = action !== 'emergency' && !!payload.hidden
         if (syncOnly && !Object.hasOwn(scenes, action)) throw Error('请选择要同步的画面')
         const nativeDisplay = payload.synced === true && (action === 'show' || action === 'replay')
-        const checks = syncOnly ? [check(action)] : requirements(action === 'custom' ? payload.id : action, payload, nativeDisplay)
+        const checks = syncOnly ? [check(action, get(), true)] : requirements(action === 'custom' ? payload.id : action, payload, nativeDisplay)
         const errors = checks.flatMap((c) => c.errors)
         if (errors.length) throw Error([...new Set(errors)].join('，'))
         const warn = checks.filter((c) => c.warnings.length)
@@ -596,7 +602,7 @@ export function installDirector(ctx) {
               liveRevision: state.live.revision,
               confirmation: warn.length === 1 ? warn[0].confirmation : undefined,
               approved,
-              error: '请确认上屏素材',
+              error: '上屏前请核对素材与目标场次',
             })
           if (!warn.length || !isDeepStrictEqual(payload.approved, approved))
             return res.status(409).json({ error: '确认内容已变化，请重新核对动作和场次' })

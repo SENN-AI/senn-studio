@@ -17,6 +17,9 @@ export async function exportPng(origin: string, root: string, mode: string) {
   })
   try {
     win.webContents.setAudioMuted(true)
+    // Only the final DevTools screenshot is consumed. Streaming every offscreen
+    // frame to the main process would also allocate full-size native bitmaps.
+    win.webContents.stopPainting()
     await win.loadURL(origin + '/studio?capture=' + encodeURIComponent(mode))
     // The OS can clamp a hidden window. Override only its rendering surface, without
     // changing the origin's shared zoom or resizing a cropped native screenshot.

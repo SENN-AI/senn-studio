@@ -145,6 +145,15 @@ describe('桌面捕获与主窗口静音契约', () => {
     expect(source).toMatch(/finally\s*\{\s*win\.destroy\(\)/)
   })
 
+  it('导出前关闭离屏逐帧传输，只在画面就绪后截取最终 PNG', async () => {
+    const source = stripComments(await readSource(captureSourcePath))
+    const stop = source.indexOf('win.webContents.stopPainting()')
+    expect(stop).toBeGreaterThan(source.indexOf('new BrowserWindow('))
+    expect(stop).toBeLessThan(source.indexOf('win.loadURL('))
+    expect(source).not.toContain('startPainting(')
+    expect(source.match(/Page\.captureScreenshot/g)).toHaveLength(1)
+  })
+
   it('主窗口创建 helper 必调用 win.webContents.setAudioMuted(true)，删除调用时校验失败', async () => {
     const source = await readSource(mainSourcePath)
     const helper = validateMainWindowMute(source)

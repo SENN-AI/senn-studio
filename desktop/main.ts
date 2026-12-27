@@ -43,7 +43,8 @@ let service: Electron.UtilityProcess | undefined
 let prefs: ReturnType<typeof preferences>
 const sleeping = new Map<'main' | 'editor', string>()
 // A hidden window keeps its marker until it reopens or closes, even if a task prevented sleep.
-const sleepTimers = new Map<BrowserWindow, ReturnType<typeof setTimeout>>()
+// An undefined timer marks only a sleep check interrupted by the exit checks.
+const sleepTimers = new Map<BrowserWindow, ReturnType<typeof setTimeout> | undefined>()
 
 function dispatch(event: LifecycleEvent) {
   lifecycle = transition(lifecycle, event)
@@ -68,8 +69,11 @@ function backgroundNotice() {
 function scheduleSleep(win: BrowserWindow) {
   clearTimeout(sleepTimers.get(win))
   const timer = setTimeout(async () => {
-    const eligible = () => sleepTimers.get(win) === timer && !win.isDestroyed() && !win.isVisible() &&
-      !sleepBlocked(lifecycle) && lifecycle.service === 'ready' && (win !== main || !prefs.needsShortcutWindow())
+    const eligible = () => {
+      if (sleepTimers.get(win) !== timer || win.isDestroyed() || win.isVisible()) return false
+      if (lifecycle.phase === 'checking') sleepTimers.set(win, undefined)
+      return !sleepBlocked(lifecycle) && lifecycle.service === 'ready' && (win !== main || !prefs.needsShortcutWindow())
+    }
     if (!eligible()) return
     let session: string | undefined
     const canSleep = await request(win, 'sleep', (data) => { session = data })
@@ -287,6 +291,9 @@ async function quit(owner?: BrowserWindow, mode: 'confirm' | 'idle' | 'silent' =
     if (lifecycle.phase === 'running') {
       resume()
       if (lifecycle.intent === 'reopen') activateMain()
+    }
+    if (!sleepBlocked(lifecycle)) {
+      for (const [win, timer] of sleepTimers) if (timer === undefined) scheduleSleep(win)
     }
   }
 }

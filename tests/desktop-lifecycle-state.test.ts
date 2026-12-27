@@ -159,6 +159,7 @@ async function desktop() {
 
 let cleanup: (() => Promise<void>) | undefined
 afterEach(async () => {
+  vi.useRealTimers()
   await cleanup?.()
   cleanup = undefined
   vi.doUnmock('electron')
@@ -289,6 +290,49 @@ describe('桌面主进程生命周期集成', () => {
     expect(main.visible).toBe(true)
     expect(d.calls).not.toContain('flush-idle')
     expect(d.calls).not.toContain('stop-idle')
+  })
+
+  it('退出检查跨过休眠时间后只释放仍收起的窗口', async () => {
+    const d = await desktop()
+    const main = await d.start()
+    await main.command('editor')
+    const editor = d.windows[1]
+    d.activity.active = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    editor.close()
+    main.close()
+    // 在真实回环 HTTP 响应返回前，让两个窗口的休眠计时器同时到期。
+    vi.advanceTimersByTime(1400)
+    expect(d.calls).not.toContain('sleep')
+    await d.wait('resume-editing')
+    d.activate()
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(editor.destroyed).toBe(true)
+    expect(main.destroyed).toBe(false)
+    expect(main.visible).toBe(true)
+    expect(d.calls.filter(key => key === 'sleep')).toHaveLength(1)
+  })
+
+  it('窗口已拒绝休眠时取消退出不重试，收到任务完成通知后再检查', async () => {
+    const d = await desktop()
+    const main = await d.start()
+    await main.command('editor')
+    const editor = d.windows[1]
+    d.replies.set('sleep', false)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    editor.close()
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(d.calls).toContain('sleep')
+    d.replies.set('退出导播台？', false)
+    d.quit()
+    await d.wait('resume-editing')
+    d.replies.set('sleep', true)
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(editor.destroyed).toBe(false)
+    expect(d.calls.filter(key => key === 'sleep')).toHaveLength(1)
+    await editor.command('activity-finished')
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(editor.destroyed).toBe(true)
   })
 
   it('托盘驻留和启用快捷键后的关闭都不探测空闲', async () => {

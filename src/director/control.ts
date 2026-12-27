@@ -7,7 +7,7 @@ import type { BroadcastStatus } from '../broadcast/model'
 import { prepareImageForUpload } from '../shared/image-upload'
 import { combineStudio, shareSnapshot } from '../shared/reconcile.mjs'
 import { createSerialTaskQueue } from '../shared/save-queue'
-import { isDraftSaveNotice, resolveDraftSaveNotice } from '../shared/save-feedback'
+import { isDraftSaveNotice, resolveDraftSaveNotice, type DraftResolvePhase } from '../shared/save-feedback'
 import type { Appearance, DesktopBridge, LocalSettings, Question } from '../shared/desktop'
 import { useQuestion } from './Dialogs'
 
@@ -135,7 +135,8 @@ export function useDirector(
       isDraftSaveNotice(previous.message) ? { message: '', id: previous.id + 1 } : previous,
     )
   }
-  const [resolving, setResolving] = useState(false)
+  const [resolvePhase, setResolvePhase] = useState<DraftResolvePhase>()
+  const resolving = resolvePhase !== undefined
   const resolvingNow = useRef(false)
   const [loading, setLoading] = useState(true)
   const [error, fail] = useState('')
@@ -498,12 +499,12 @@ export function useDirector(
   async function resolve(keep: boolean) {
     if (resolvingNow.current) return
     resolvingNow.current = true
-    setResolving(true)
+    setResolvePhase(keep && !conflict ? 'writing' : 'confirm')
     try {
       return await resolveDraft(keep)
     } finally {
       resolvingNow.current = false
-      setResolving(false)
+      setResolvePhase(undefined)
       retrySleep()
     }
   }
@@ -519,6 +520,7 @@ export function useDirector(
         }))
       )
         return
+      setResolvePhase('loading')
       await reload(true)
       notify('已载入最新草稿，在播不变')
       return true
@@ -532,6 +534,7 @@ export function useDirector(
       }))
     )
       return
+    setResolvePhase('writing')
     resolveAt.current = conflict
     block.current = false
     await flush()
@@ -748,7 +751,7 @@ export function useDirector(
     blocked: Boolean(error),
     conflict: Boolean(conflict),
     saving,
-    resolving,
+    resolving: resolvePhase,
   })
   useEffect(() => {
     if (message) {

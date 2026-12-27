@@ -404,13 +404,83 @@ describe('全软件简体中文用户文案契约', () => {
       resolveDraftSaveNotice(offlineEvent, { online: true, blocked: true, conflict: true, saving: true }),
     ).toBe(blockedConflict)
 
-    // 重试保存或合并进行中（按钮均禁用）仅提示进度；断线、成功或再失败时仅指引可用按钮
+    // 区分待确认、读取最新草稿与真正写入阶段：等待期间不提示已禁用按钮，非写入阶段不声称保存或合并
+    for (const isConflict of [false, true]) {
+      const blockedNotice = isConflict ? blockedConflict : blockedWrite
+      const appliedPrefix = isConflict ? '赛事设置已应用到草稿' : '已应用动作编排到草稿'
+      const offlineNotice = isConflict ? offlineEvent : offlineAction
+
+      const confirming = resolveDraftSaveNotice(blockedNotice, {
+        online: true,
+        blocked: true,
+        conflict: isConflict,
+        saving: true,
+        resolving: 'confirm',
+      })
+      expect(confirming).toBe(`${appliedPrefix}，等待弹窗确认`)
+      expect(confirming).not.toMatch(/重试保存|载入最新|保留本窗修改|重连|保存|合并|写入|暂停|失败|冲突/)
+      expect(isDraftSaveNotice(confirming)).toBe(true)
+
+      // 取消确认后回到当前可用按钮指引
+      expect(
+        resolveDraftSaveNotice(confirming, {
+          online: true,
+          blocked: true,
+          conflict: isConflict,
+          saving: true,
+          resolving: undefined,
+        }),
+      ).toBe(blockedNotice)
+
+      // 已确认载入、GET 挂起期间仅提示读取，不声称保存/合并且不引用已禁用按钮
+      const loadingLatest = resolveDraftSaveNotice(confirming, {
+        online: true,
+        blocked: true,
+        conflict: isConflict,
+        saving: true,
+        resolving: 'loading',
+      })
+      expect(loadingLatest).toBe(`${appliedPrefix}，正在读取最新草稿…`)
+      expect(loadingLatest).not.toMatch(/重试保存|载入最新|保留本窗修改|重连|保存|合并|写入|暂停|失败|冲突/)
+      expect(isDraftSaveNotice(loadingLatest)).toBe(true)
+
+      // 确认或读取期间若断线，切回当前唯一可用按钮「重连」，恢复后回到原阶段
+      expect(
+        resolveDraftSaveNotice(confirming, {
+          online: false,
+          blocked: true,
+          conflict: isConflict,
+          saving: true,
+          resolving: 'confirm',
+        }),
+      ).toBe(offlineNotice)
+      expect(
+        resolveDraftSaveNotice(loadingLatest, {
+          online: false,
+          blocked: true,
+          conflict: isConflict,
+          saving: true,
+          resolving: 'loading',
+        }),
+      ).toBe(offlineNotice)
+      expect(
+        resolveDraftSaveNotice(offlineNotice, {
+          online: true,
+          blocked: true,
+          conflict: isConflict,
+          saving: true,
+          resolving: 'loading',
+        }),
+      ).toBe(loadingLatest)
+    }
+
+    // 真正写入阶段（重试保存或确认后的合并保存）提示实际写入进度；断线、成功或再失败时仅指引可用按钮
     const retryingSave = resolveDraftSaveNotice(blockedWrite, {
       online: true,
       blocked: true,
       conflict: false,
       saving: true,
-      resolving: true,
+      resolving: 'writing',
     })
     expect(retryingSave).toBe('已应用动作编排到草稿，正在保存…')
     expect(retryingSave).not.toMatch(/重试保存|载入最新|保留本窗修改|重连|正在自动保存|已保存|暂停|失败/)
@@ -420,7 +490,7 @@ describe('全软件简体中文用户文案契约', () => {
         blocked: true,
         conflict: false,
         saving: true,
-        resolving: true,
+        resolving: 'writing',
       }),
     ).toBe(offlineAction)
     expect(
@@ -429,7 +499,7 @@ describe('全软件简体中文用户文案契约', () => {
         blocked: true,
         conflict: false,
         saving: true,
-        resolving: true,
+        resolving: 'writing',
       }),
     ).toBe(retryingSave)
     expect(
@@ -438,7 +508,7 @@ describe('全软件简体中文用户文案契约', () => {
         blocked: false,
         conflict: false,
         saving: false,
-        resolving: false,
+        resolving: undefined,
       }),
     ).toBe('已应用动作编排到草稿，已保存')
     expect(
@@ -447,7 +517,7 @@ describe('全软件简体中文用户文案契约', () => {
         blocked: true,
         conflict: false,
         saving: true,
-        resolving: false,
+        resolving: undefined,
       }),
     ).toBe(blockedWrite)
     expect(
@@ -456,7 +526,7 @@ describe('全软件简体中文用户文案契约', () => {
         blocked: true,
         conflict: false,
         saving: true,
-        resolving: false,
+        resolving: undefined,
       }),
     ).toBe(offlineAction)
 
@@ -465,7 +535,7 @@ describe('全软件简体中文用户文案契约', () => {
       blocked: true,
       conflict: true,
       saving: true,
-      resolving: true,
+      resolving: 'writing',
     })
     expect(mergingConflict).toBe('赛事设置已应用到草稿，正在合并保存…')
     expect(mergingConflict).not.toMatch(/重试保存|载入最新|保留本窗修改|重连|正在自动保存|已保存|暂停|冲突/)
@@ -475,7 +545,7 @@ describe('全软件简体中文用户文案契约', () => {
         blocked: true,
         conflict: true,
         saving: true,
-        resolving: false,
+        resolving: undefined,
       }),
     ).toBe(blockedConflict)
 
@@ -495,10 +565,13 @@ describe('全软件简体中文用户文案契约', () => {
     ]) {
       expect(isDraftSaveNotice(other)).toBe(false)
       expect(
-        resolveDraftSaveNotice(other, { online: true, blocked: true, conflict: false, saving: true, resolving: true }),
+        resolveDraftSaveNotice(other, { online: true, blocked: true, conflict: false, saving: true, resolving: 'loading' }),
       ).toBe(other)
       expect(
-        resolveDraftSaveNotice(other, { online: false, blocked: false, conflict: false, saving: false, resolving: false }),
+        resolveDraftSaveNotice(other, { online: true, blocked: true, conflict: false, saving: true, resolving: 'writing' }),
+      ).toBe(other)
+      expect(
+        resolveDraftSaveNotice(other, { online: false, blocked: false, conflict: false, saving: false, resolving: undefined }),
       ).toBe(other)
     }
 
@@ -508,7 +581,9 @@ describe('全软件简体中文用户文案契约', () => {
     expect(controlSource).not.toContain('底部提示栏')
     expect(controlSource).not.toContain("Error('草稿未保存，请先处理保存提示')")
     expect(controlSource).toContain('resolveDraftSaveNotice(notice.message,')
-    expect(controlSource).toMatch(/resolveDraftSaveNotice\(notice\.message,\s*\{[\s\S]*?resolving,[\s\S]*?\}\)/)
+    expect(controlSource).toMatch(/resolveDraftSaveNotice\(notice\.message,\s*\{[\s\S]*?resolving:\s*resolvePhase,[\s\S]*?\}\)/)
+    expect(controlSource).toContain("setResolvePhase('loading')")
+    expect(controlSource).toContain("setResolvePhase('writing')")
     expect(controlSource).toContain('clearDraftSaveNotice()')
 
     const entrySource = read('src/director/entry.tsx')

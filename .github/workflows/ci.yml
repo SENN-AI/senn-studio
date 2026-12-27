@@ -128,3 +128,48 @@ jobs:
           archive: false
           retention-days: 7
           if-no-files-found: error
+
+  publish-diagnostic:
+    if: >-
+      github.event_name == 'push' && github.repository == 'SENN-AI/senn-studio' &&
+      github.ref == 'refs/heads/verify/senn-studio-20261228' && github.ref_type == 'branch' &&
+      github.run_attempt == '1' && github.event.created && !github.event.deleted && !github.event.repository.fork
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Actions compares strings without case sensitivity. Check exact names before checkout.
+      - name: Check the one-off Windows runner and ref
+        run: |
+          [[ "$GITHUB_REPOSITORY" == SENN-AI/senn-studio && "$GITHUB_REF" == refs/heads/verify/senn-studio-20261228 ]] || exit 1
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Windows && "$RUNNER_ARCH" == X64 ]] || exit 1
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install locked dependencies
+        run: npm ci >/dev/null 2>&1
+
+      - name: Build once without publishing
+        run: |
+          test ! -e releases/windows
+          npm run dist:win >/dev/null 2>&1
+
+      - name: Measure first publishes in packaged Electron
+        env:
+          CSPL_TEST_EXECUTABLE: releases/windows/win-unpacked/CSPL-Director.exe
+        run: |
+          set -o pipefail
+          node --import tsx scripts/diagnose-publish.mjs 2>/dev/null |
+            grep --line-buffered -E '^\{"(sample|failure|counts|complete)":' || {
+              codes=("${PIPESTATUS[@]}")
+              exit "$(( codes[0] ? codes[0] : codes[1] ))"
+            }

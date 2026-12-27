@@ -5,6 +5,7 @@ import {
   createBook,
   activeEvent,
   ordered,
+  schedulePage,
   type SeasonBook,
   type SeasonEvent,
 } from '../season/model'
@@ -282,4 +283,29 @@ export function validateScene(data: Scene, exists: (s: string) => boolean) {
   if (data.template === 'bp' && !data.bp.maps[0]?.name)
     return { ...result, valid: false, errors: ['请先为本场导入完整 BP，并核对赛事七图池'] }
   return { ...result, errors }
+}
+
+export const ALL_CANCELLED_TODAY_ERROR = '当前赛事全部场次已取消，没有可播赛程，请到「赛程」核实安排'
+
+export function todayScheduleErrors(
+  event: SeasonEvent,
+  result: ReturnType<typeof validateScene>,
+): string[] {
+  if (
+    !event.matches.length ||
+    schedulePage(event).matches.length ||
+    !event.matches.every((match) => match.disposition === 'cancelled')
+  )
+    return result.errors
+  const nonPlaceholder =
+    'issues' in result
+      ? [
+          ...new Set(
+            result.issues
+              .filter((issue) => !issue.path.startsWith('todayMatches.'))
+              .map((issue) => issue.message.replaceAll('挂机图', '中场画面')),
+          ),
+        ]
+      : []
+  return [...nonPlaceholder, ALL_CANCELLED_TODAY_ERROR]
 }

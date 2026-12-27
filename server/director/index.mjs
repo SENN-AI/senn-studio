@@ -5,7 +5,7 @@ import { createBroadcast } from '../broadcast/index.mjs'
 import { plan } from '../broadcast/plan.mjs'
 import { actionLabels } from '../broadcast/catalog.mjs'
 import { activeEvent, chooseCurrent, nextMatchId } from '../../src/season/model.ts'
-import { scene, matchProfile as profile, scenes, validateScene, outputLabel, differentOutput, immediateStop } from '../../src/director/model.ts'
+import { scene, matchProfile as profile, scenes, validateScene, todayScheduleErrors, outputLabel, differentOutput, immediateStop } from '../../src/director/model.ts'
 import { captureSnapshot, miniSnapshot, monitorPreview } from '../../src/director/window-data.ts'
 import { contentFingerprint } from '../../src/shared/draft-content.mjs'
 import { createDefaultBpPlayback } from '../../src/shared/state.ts'
@@ -181,8 +181,9 @@ export function installDirector(ctx) {
   function readiness(action, s, draft, hidden = false) {
     const result = validateScene(draft, exists)
     const event = activeEvent(s.studio.book)
+    const errors = action === 'today' ? todayScheduleErrors(event, result) : [...result.errors]
     if (['matchup', 'bp'].includes(action) && event.matches.find((m) => m.id === event.currentId)?.disposition)
-      result.errors.push('本场已取消或延期，请先调整赛程')
+      errors.push('本场已取消或延期，请先调整赛程')
     const warnings = result.warnings.map((w) => w.message)
     if (
       s.live.visible &&
@@ -194,7 +195,7 @@ export function installDirector(ctx) {
           ? '当前正在播出「' + outputLabel(s.live) + '」，继续将更新输出页为「' + outputLabel(draft) + '」并立即隐藏当前在播画面。'
           : '当前正在播出「' + outputLabel(s.live) + '」，继续将立即替换为「' + outputLabel(draft) + '」并播出。',
       )
-    return { errors: result.errors, warnings }
+    return { errors, warnings }
   }
   /**
    * @param {string} action

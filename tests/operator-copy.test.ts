@@ -6,7 +6,8 @@ import { actionLabels } from '../server/broadcast/catalog.mjs'
 import { MediaSession } from '../src/media/session'
 import { createMediaConfig } from '../src/media/model'
 import { OnboardingBar } from '../src/director/OnboardingBar'
-import { migrate, scene, validateScene, type Snapshot } from '../src/director/model'
+import { ALL_CANCELLED_TODAY_ERROR, migrate, scene, todayScheduleErrors, validateScene, type Snapshot } from '../src/director/model'
+import { emptyMatch } from '../src/season/model'
 import { outputStatus } from '../src/director/output-status'
 import type { Control } from '../src/director/control'
 import { EventSettings } from '../src/season/event-settings'
@@ -521,6 +522,78 @@ describe('全软件简体中文用户文案契约', () => {
     expect(read('src/director/Settings.tsx')).toContain(
       'saveState={{ online: c.online, blocked: Boolean(c.error), conflict: Boolean(c.conflict) }}',
     )
+  })
+
+  it('全部场次取消无可展示赛程时今日赛程准确提示并引导核实，保留真缺字段与其他情况提示', () => {
+    const base = createReadyState()
+    const onlyCancelled = migrate(base)
+    const cancelledEvent = activeEvent(onlyCancelled.book)
+    cancelledEvent.matches = [{ ...cancelledEvent.matches[0], disposition: 'cancelled' }]
+    cancelledEvent.currentId = ''
+    const cancelledDraft = scene(onlyCancelled, base.draft, 'today')
+    const cancelledErrors = todayScheduleErrors(cancelledEvent, validateScene(cancelledDraft, () => true))
+    expect(cancelledErrors).toEqual([ALL_CANCELLED_TODAY_ERROR])
+    expect(cancelledErrors[0]).toContain('已取消')
+    expect(cancelledErrors[0]).toContain('没有可播赛程')
+    expect(cancelledErrors[0]).toContain('赛程')
+    expect(cancelledErrors[0]).not.toMatch(/第\s*1\s*场|队名|比赛时间|HH:MM/)
+
+    // 赛季名称真正缺失时保留该校验，仅替换占位行误报
+    cancelledEvent.name = ''
+    cancelledEvent.season = ''
+    const missingSeasonDraft = scene(onlyCancelled, base.draft, 'today')
+    expect(todayScheduleErrors(cancelledEvent, validateScene(missingSeasonDraft, () => true))).toEqual([
+      '赛季名称不能为空',
+      ALL_CANCELLED_TODAY_ERROR,
+    ])
+
+    // 正常场次真正缺队名和时间时保留原有字段校验
+    const missingFieldsStudio = migrate(base)
+    const missingFieldsEvent = activeEvent(missingFieldsStudio.book)
+    missingFieldsEvent.matches = [emptyMatch('m-missing', '2026-12-28', 'BO3', 'TEST')]
+    missingFieldsEvent.currentId = ''
+    const missingFieldsErrors = todayScheduleErrors(
+      missingFieldsEvent,
+      validateScene(scene(missingFieldsStudio, base.draft, 'today'), () => true),
+    )
+    expect(missingFieldsErrors).toEqual(
+      expect.arrayContaining([
+        '赛程第 1 场：左方战队名称不能为空',
+        '赛程第 1 场：右方战队名称不能为空',
+        '赛程第 1 场：比赛时间必须使用 00:00–23:59（HH:MM）',
+      ]),
+    )
+
+    // 空赛程、仅延期以及取消与正常缺字段混排均保留原有校验
+    const emptyStudio = migrate(base)
+    const emptyEvent = activeEvent(emptyStudio.book)
+    emptyEvent.matches = []
+    emptyEvent.currentId = ''
+    expect(
+      todayScheduleErrors(emptyEvent, validateScene(scene(emptyStudio, base.draft, 'today'), () => true)),
+    ).toContain('赛程第 1 场：左方战队名称不能为空')
+
+    const deferredStudio = migrate(base)
+    const deferredEvent = activeEvent(deferredStudio.book)
+    deferredEvent.matches = [{ ...deferredEvent.matches[0], disposition: 'deferred' }]
+    deferredEvent.currentId = ''
+    expect(
+      todayScheduleErrors(deferredEvent, validateScene(scene(deferredStudio, base.draft, 'today'), () => true)),
+    ).toContain('赛程第 1 场：左方战队名称不能为空')
+
+    const mixedStudio = migrate(base)
+    const mixedEvent = activeEvent(mixedStudio.book)
+    mixedEvent.matches = [
+      { ...mixedEvent.matches[0], disposition: 'cancelled' },
+      emptyMatch('m-normal-incomplete', '2026-12-28', 'BO3', 'TEST'),
+    ]
+    mixedEvent.currentId = ''
+    expect(
+      todayScheduleErrors(mixedEvent, validateScene(scene(mixedStudio, base.draft, 'today'), () => true)),
+    ).toContain('赛程第 1 场：左方战队名称不能为空')
+
+    expect(read('server/director/index.mjs')).toContain("action === 'today' ? todayScheduleErrors(event, result)")
+    expect(read('src/director/LiveDesk.tsx')).toContain("selected === 'today' ? todayScheduleErrors(event, validation)[0]")
   })
 
   it('导播文档与界面按钮和状态命名保持一致', () => {

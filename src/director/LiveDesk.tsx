@@ -41,7 +41,7 @@ import { available as availableTracks } from '../media/model'
 import { Mixer, type MediaPanelProps } from '../media'
 import { listActions } from '../broadcast'
 import { type Control, desktop } from './control'
-import { captions, profile, scene, scenes, matchProfile, outputLabel, differentOutput, immediateStop, validateScene, type Snapshot, type Profile } from './model'
+import { captions, profile, scene, scenes, matchProfile, outputLabel, differentOutput, immediateStop, validateScene, todayScheduleErrors, type Snapshot, type Profile } from './model'
 import { OnboardingBar } from './OnboardingBar'
 import { FixtureTarget, FixtureTeams, FrameSummary } from './FixtureTeams'
 import { DialogLayer, StudioDialog } from './Dialogs'
@@ -373,9 +373,10 @@ export function LiveDesk({
     draftSynced: sync && !mapped,
     liveVisible: onair.visible,
   })
+  const validation = validateScene(draft, () => true)
   const problem = needMatch ? '请先选本场' : prereq ? issue :
     active?.disposition && ['matchup', 'bp'].includes(selected) ? '本场已延期或取消，请调整安排' :
-      validateScene(draft, () => true).errors[0]
+      (!empty && selected === 'today' ? todayScheduleErrors(event, validation)[0] : validation.errors[0])
   const events = studio.book.events
   const eventPicker = events.length > 1 && (
     <select aria-label="准备赛事" value={event.id} onChange={async (e) => {

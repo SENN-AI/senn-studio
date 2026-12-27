@@ -2,8 +2,10 @@ import { createContext, useContext, useLayoutEffect, useRef, useState, type Reac
 import { AlertTriangle, Palette, Square, X } from 'lucide-react'
 import type { Question } from '../shared/desktop'
 
+type DeskQuestion = Question & { actionConfirmation?: boolean }
+
 export function useQuestion() {
-  const [question, display] = useState<Question>()
+  const [question, display] = useState<DeskQuestion>()
   const pending = useRef<((accepted: boolean) => void) | undefined>(undefined)
 
   function answer(accepted: boolean) {
@@ -13,7 +15,7 @@ export function useQuestion() {
     complete?.(accepted)
   }
 
-  function ask(next: Question) {
+  function ask(next: DeskQuestion) {
     if (pending.current) return Promise.resolve(false)
     return new Promise<boolean>((complete) => {
       pending.current = complete
@@ -52,7 +54,8 @@ export function StudioDialog({
   stop,
   children,
   mode,
-}: FrameProps & { children: ReactNode; mode: 'import' | 'decision' | 'color' | 'desk' }) {
+  actionConfirmation,
+}: FrameProps & { children: ReactNode; mode: 'import' | 'decision' | 'color' | 'desk'; actionConfirmation?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   const exit = useContext(ExitContext)
   useLayoutEffect(() => {
@@ -89,6 +92,7 @@ export function StudioDialog({
     <dialog
       ref={ref}
       className={mode === 'desk' ? 'shade desk-overlay' : 'shade'}
+      data-action-confirmation={actionConfirmation || undefined}
       inert={!!exit}
       aria-hidden={exit ? true : undefined}
       aria-label={title}
@@ -124,7 +128,7 @@ export function Decision({
   answer,
   stop,
 }: {
-  question: Question
+  question: DeskQuestion
   answer: (accepted: boolean) => void
   stop: () => void
 }) {
@@ -132,7 +136,7 @@ export function Decision({
   const lines = Array.isArray(message) ? message : [message]
   const cancel = () => answer(false)
   return (
-    <StudioDialog title={title} cancel={cancel} stop={stop} mode="decision">
+    <StudioDialog title={title} cancel={cancel} stop={stop} mode="decision" actionConfirmation={question.actionConfirmation}>
       <header>
         <AlertTriangle />
         <h2>{title}</h2>

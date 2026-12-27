@@ -77,6 +77,10 @@ body:has(dialog[open]) { overflow: hidden; }
 @starting-style {
   .director .shade[open], .director .shade[open]::backdrop { opacity: 0; }
 }
+/* The action buttons can receive input from the first modal frame. Keep them
+   visible and stationary while the backdrop fades in. */
+.director .shade[open][data-action-confirmation] { transition: none; }
+.director .shade[open][data-action-confirmation] .dialog { animation: none; }
 @media (prefers-reduced-motion: no-preference) {
   :is(.director, .product-console, .waiting) button:not(:disabled, .panic, .dialog-emergency, .clock-shortcut):active {
     scale: .982;

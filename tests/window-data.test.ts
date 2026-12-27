@@ -3,16 +3,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { createStore } from '../server/director/store.mjs'
-import { activeEvent } from '../src/season/model'
+import { activeEvent, chooseCurrent } from '../src/season/model'
 import { actionContext, immediateStop, matchProfile, migrate, scene, scenes, type Snapshot } from '../src/director/model'
-import { captureSnapshot, miniSnapshot, monitorPreview } from '../src/director/window-data'
+import { captureSnapshot, miniSnapshot, monitorPreview, monitorScene } from '../src/director/window-data'
 import { createReadyState } from './fixtures'
 
-function fixture(): Snapshot {
+function fixture(currentIndex = 1): Snapshot {
   const state = createReadyState()
   const studio = migrate(state)
   const event = activeEvent(studio.book)
-  event.currentId = event.matches[1].id
+  event.currentId = event.matches[currentIndex].id
   const draft = scene(studio, state.draft, 'matchup')
   const live = { ...state.live, ...draft, revision: 8, visible: true }
   return { studio, draft, live, revision: 4, clock: state.holdingCountdown, epoch: 7,
@@ -45,6 +45,32 @@ it('迷你台只取当前赛事和对阵，保留场次独立媒体、动作配�
   expect(source.versions).toHaveLength(1)
   event.currentId = ''
   expect(activeEvent(miniSnapshot(source).studio.book).matches).toEqual([])
+})
+
+it('删除本场后迷你台仍按主台预览监看，只有赛程清空才切到开场', () => {
+  const source = fixture(0)
+  const event = activeEvent(source.studio.book)
+  event.matches = event.matches.filter(match => match.id !== event.currentId)
+  event.currentId = ''
+  const pending = miniSnapshot(source)
+  expect(event.matches).toHaveLength(3)
+  expect(activeEvent(pending.studio.book).matches).toEqual([])
+  const previews = Object.keys(scenes)
+  expect(previews.map(key => monitorScene(source, key))).toEqual(previews)
+  expect(previews.map(key => monitorScene(pending, key))).toEqual(previews)
+
+  const [next] = event.matches
+  source.studio.book = chooseCurrent(source.studio.book, next.id)
+  const selected = miniSnapshot(source)
+  expect(activeEvent(selected.studio.book).matches).toEqual([next])
+  expect(monitorScene(selected, 'matchup')).toBe('matchup')
+
+  const empty = activeEvent(source.studio.book)
+  empty.currentId = ''
+  empty.matches = []
+  expect(monitorScene(source, 'matchup')).toBe('opening')
+  expect(monitorScene(miniSnapshot(source), 'matchup')).toBe('opening')
+  expect(monitorScene(undefined, 'matchup')).toBe('matchup')
 })
 
 it('即使版本仍然匹配，迷你台的只读数据也不能覆盖完整赛程', async () => {

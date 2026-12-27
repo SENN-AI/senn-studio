@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { activeEvent, importContext, prepareOnlyMatch, type SeasonBook } from '../season/model'
 import { actionContext, appendUploads, immediateStop, mixerContext, usesSyncedOutput, type Snapshot, type Studio } from './model'
+import { monitorScene } from './window-data'
 import type { MediaStatus, MediaCommand, Channel, Track } from '../media/model'
 import type { BroadcastStatus } from '../broadcast/model'
 import { prepareImageForUpload } from '../shared/image-upload'
@@ -321,8 +322,7 @@ export function useDirector(
     polling.current = true
     const seq = ++requestSeq.current
     try {
-      const studio = current.current?.studio
-      const target = studio && !activeEvent(studio.book).matches.length ? 'opening' : previewKey.current
+      const target = monitorScene(current.current, previewKey.current)
       const info = await api<Monitor>('monitor?scene=' + encodeURIComponent(target))
       if (seq !== requestSeq.current) return
       actionEpoch.current = Math.max(actionEpoch.current, info.epoch)

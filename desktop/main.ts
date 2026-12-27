@@ -45,6 +45,10 @@ const sleeping = new Map<'main' | 'editor', string>()
 // A hidden window keeps its marker until it reopens or closes, even if a task prevented sleep.
 // An undefined timer marks only a sleep check interrupted by the exit checks.
 const sleepTimers = new Map<BrowserWindow, ReturnType<typeof setTimeout> | undefined>()
+let exitCheckRevision = 0
+// The renderer clears its busy flag on either outcome. A hidden export error must
+// survive other sleep retries until the operator opens that window again.
+const windowExports = new WeakMap<BrowserWindow, { pending: number; failed: boolean }>()
 
 function dispatch(event: LifecycleEvent) {
   lifecycle = transition(lifecycle, event)
@@ -71,13 +75,19 @@ function scheduleSleep(win: BrowserWindow) {
   const timer = setTimeout(async () => {
     const eligible = () => {
       if (sleepTimers.get(win) !== timer || win.isDestroyed() || win.isVisible()) return false
+      const jobs = windowExports.get(win)
+      if (jobs?.pending || jobs?.failed) return false
       if (lifecycle.phase === 'checking') sleepTimers.set(win, undefined)
       return !sleepBlocked(lifecycle) && lifecycle.service === 'ready' && (win !== main || !prefs.needsShortcutWindow())
     }
     if (!eligible()) return
+    const revision = exitCheckRevision
     let session: string | undefined
     const canSleep = await request(win, 'sleep', (data) => { session = data })
     if (!canSleep || !eligible()) return
+    // A confirmation may have opened and closed while the renderer was saving.
+    // Ask again before accepting a session from before that check.
+    if (revision !== exitCheckRevision) return scheduleSleep(win)
     if (win !== mini && session) sleeping.set(win === editor ? 'editor' : 'main', session)
     win.destroy()
   }, 1400)
@@ -86,6 +96,21 @@ function scheduleSleep(win: BrowserWindow) {
 // Reopening clears the marker. Completion of an old task must not put a reopened window to sleep.
 function recheckSleep(win?: BrowserWindow) {
   if (win && sleepTimers.has(win)) scheduleSleep(win)
+}
+async function exportFromWindow(win: BrowserWindow, value: unknown) {
+  const jobs = windowExports.get(win) ?? { pending: 0, failed: false }
+  windowExports.set(win, jobs)
+  jobs.pending++
+  try {
+    const mode = typeof value === 'string' && /^draft-[a-z]+$/.test(value) ? value : 'live'
+    return await exportPng(origin, prefs.root, mode)
+  } catch (error) {
+    if (sleepTimers.has(win)) jobs.failed = true
+    throw error
+  } finally {
+    jobs.pending--
+    if (!jobs.pending && !jobs.failed) recheckSleep(win)
+  }
 }
 function hideWindow(win: BrowserWindow) {
   win.hide()
@@ -96,6 +121,8 @@ function openWindow(small: boolean, editing = false, background = false) {
   if (old && !old.isDestroyed()) {
     clearTimeout(sleepTimers.get(old))
     sleepTimers.delete(old)
+    const jobs = windowExports.get(old)
+    if (jobs) jobs.failed = false
     if (old.isMinimized()) old.restore()
     if (!quiet) {
       old.show()
@@ -223,6 +250,7 @@ async function quit(owner?: BrowserWindow, mode: 'confirm' | 'idle' | 'silent' =
   if (lifecycle.phase !== 'running') return
   dispatch('request-exit')
   if (lifecycle.service === 'cold') return
+  exitCheckRevision++
   const idle = mode === 'idle'
   const participants = [main, editor, mini].filter((w): w is BrowserWindow => !!w && !w.isDestroyed())
   let blocked: BrowserWindow | undefined
@@ -534,15 +562,7 @@ async function boot() {
     }
     dispatch('task-started')
     try {
-      if (key === 'export') {
-        const filename = await exportPng(
-          origin,
-          prefs.root,
-          typeof value === 'string' && /^draft-[a-z]+$/.test(value) ? value : 'live',
-        )
-        recheckSleep(owner)
-        return filename
-      }
+      if (key === 'export') return await exportFromWindow(owner, value)
       if (!['settings', 'password', 'rotateKey', 'showKey', 'info'].includes(key))
         return await prefs.command(key, value, ask)
       return await serializeCredentials(async () => {

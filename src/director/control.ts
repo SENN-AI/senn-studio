@@ -748,6 +748,7 @@ export function useDirector(
     blocked: Boolean(error),
     conflict: Boolean(conflict),
     saving,
+    resolving,
   })
   useEffect(() => {
     if (message) {

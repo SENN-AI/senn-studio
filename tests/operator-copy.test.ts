@@ -403,7 +403,84 @@ describe('全软件简体中文用户文案契约', () => {
       resolveDraftSaveNotice(offlineEvent, { online: true, blocked: true, conflict: true, saving: true }),
     ).toBe(blockedConflict)
 
+    // 重试保存或合并进行中（按钮均禁用）仅提示进度；断线、成功或再失败时仅指引可用按钮
+    const retryingSave = resolveDraftSaveNotice(blockedWrite, {
+      online: true,
+      blocked: true,
+      conflict: false,
+      saving: true,
+      resolving: true,
+    })
+    expect(retryingSave).toBe('已应用动作编排到草稿，正在保存…')
+    expect(retryingSave).not.toMatch(/重试保存|载入最新|保留本窗修改|重连|正在自动保存|已保存|暂停|失败/)
+    expect(
+      resolveDraftSaveNotice(retryingSave, {
+        online: false,
+        blocked: true,
+        conflict: false,
+        saving: true,
+        resolving: true,
+      }),
+    ).toBe(offlineAction)
+    expect(
+      resolveDraftSaveNotice(offlineAction, {
+        online: true,
+        blocked: true,
+        conflict: false,
+        saving: true,
+        resolving: true,
+      }),
+    ).toBe(retryingSave)
+    expect(
+      resolveDraftSaveNotice(retryingSave, {
+        online: true,
+        blocked: false,
+        conflict: false,
+        saving: false,
+        resolving: false,
+      }),
+    ).toBe('已应用动作编排到草稿，已保存')
+    expect(
+      resolveDraftSaveNotice(retryingSave, {
+        online: true,
+        blocked: true,
+        conflict: false,
+        saving: true,
+        resolving: false,
+      }),
+    ).toBe(blockedWrite)
+    expect(
+      resolveDraftSaveNotice(retryingSave, {
+        online: false,
+        blocked: true,
+        conflict: false,
+        saving: true,
+        resolving: false,
+      }),
+    ).toBe(offlineAction)
+
+    const mergingConflict = resolveDraftSaveNotice(blockedConflict, {
+      online: true,
+      blocked: true,
+      conflict: true,
+      saving: true,
+      resolving: true,
+    })
+    expect(mergingConflict).toBe('赛事设置已应用到草稿，正在合并保存…')
+    expect(mergingConflict).not.toMatch(/重试保存|载入最新|保留本窗修改|重连|正在自动保存|已保存|暂停|冲突/)
+    expect(
+      resolveDraftSaveNotice(mergingConflict, {
+        online: true,
+        blocked: true,
+        conflict: true,
+        saving: true,
+        resolving: false,
+      }),
+    ).toBe(blockedConflict)
+
     expect(isDraftSaveNotice(normal)).toBe(true)
+    expect(isDraftSaveNotice(retryingSave)).toBe(true)
+    expect(isDraftSaveNotice(mergingConflict)).toBe(true)
     expect(isDraftSaveNotice(lateSavedWhileOffline)).toBe(true)
     expect(isDraftSaveNotice(offlineAction)).toBe(true)
 
@@ -417,10 +494,10 @@ describe('全软件简体中文用户文案契约', () => {
     ]) {
       expect(isDraftSaveNotice(other)).toBe(false)
       expect(
-        resolveDraftSaveNotice(other, { online: true, blocked: true, conflict: false, saving: true }),
+        resolveDraftSaveNotice(other, { online: true, blocked: true, conflict: false, saving: true, resolving: true }),
       ).toBe(other)
       expect(
-        resolveDraftSaveNotice(other, { online: false, blocked: false, conflict: false, saving: false }),
+        resolveDraftSaveNotice(other, { online: false, blocked: false, conflict: false, saving: false, resolving: false }),
       ).toBe(other)
     }
 
@@ -430,6 +507,7 @@ describe('全软件简体中文用户文案契约', () => {
     expect(controlSource).not.toContain('底部提示栏')
     expect(controlSource).not.toContain("Error('草稿未保存，请先处理保存提示')")
     expect(controlSource).toContain('resolveDraftSaveNotice(notice.message,')
+    expect(controlSource).toMatch(/resolveDraftSaveNotice\(notice\.message,\s*\{[\s\S]*?resolving,[\s\S]*?\}\)/)
     expect(controlSource).toContain('clearDraftSaveNotice()')
 
     const entrySource = read('src/director/entry.tsx')

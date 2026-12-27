@@ -67,7 +67,7 @@ async function localSettings(w, editor) {
   }
   const login = key(w, '开机启动')
   await login.check()
-  await key(editor, '胜局曲').fill(second)
+  await key(editor, '胜利').fill(second)
   await key(editor, '紧急停止').fill(first)
   await save(editor).click()
   await until(async () => await key(w, '紧急停止').inputValue() === first, '接受另一窗口的新键位')
@@ -375,14 +375,17 @@ async function exerciseShortcuts({ w, app, action, call, raw, monitor, log }, ed
     id, label: id, steps: [id, id === 'mute' ? 'hide' : 'mute'].map((action) => ({ kind: 'local', action, delayMs: 0 })),
   }))
   await call('studio', { revision, studio }, 'PUT')
-  const prompt = w.getByRole('alertdialog')
+  const prompt = w.getByRole('alertdialog', { name: '执行重新编排的动作？', exact: true })
+  const warning = prompt.locator('#question-body > p')
   for (const id of ['mute', 'hide']) {
     await action('opening')
     await w.reload()
     await button(w, '核对隐藏动作…').waitFor()
     const before = await monitor()
     await press(id)
-    assert.match(await prompt.innerText(), id === 'mute' ? /全静音 → 隐藏画面/ : /隐藏画面 → 全静音/)
+    assert.equal(await warning.innerText(), id === 'mute'
+      ? '“静音”已重新编排，将执行：静音 → 隐藏画面'
+      : '“隐藏画面”已重新编排，将执行：隐藏画面 → 静音')
     await button(prompt, '取消').click()
     await prompt.waitFor({ state: 'hidden' })
     assert.equal((await monitor()).signal, before.signal)
@@ -404,7 +407,7 @@ async function exerciseShortcuts({ w, app, action, call, raw, monitor, log }, ed
   await w.reload()
   await button(w, '核对隐藏动作…').waitFor()
   await press('hide')
-  assert.match(await prompt.innerText(), /将执行：全静音/)
+  assert.equal(await warning.innerText(), '“隐藏画面”已重新编排，将执行：静音')
   await w.waitForResponse((res) => res.request().method() === 'GET' && new URL(res.url()).pathname === '/api/monitor')
   saved.studio.book.events[0].profile.actions = []
   await call('studio', { revision: saved.revision, studio: saved.studio }, 'PUT', editor)

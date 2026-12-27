@@ -1,11 +1,20 @@
 import { useState, type ReactNode } from 'react'
-import { Copy, ChevronUp, FolderOpen } from 'lucide-react'
+import {
+  Archive,
+  ChevronUp,
+  Copy,
+  FolderOpen,
+  Palette,
+  Radio,
+  SlidersHorizontal,
+} from 'lucide-react'
 import { activeEvent, updateEvent } from '../season/model'
 import { BroadcastPanel, listActions } from '../broadcast'
 import { mergeSettings, sameShortcuts, type Appearance, type LocalSettings } from '../shared/desktop'
 import { profile, type Profile, type Snapshot } from './model'
 import { desktop, type Machine, type Control } from './control'
 import { RemoteSettings } from './RemoteSettings'
+import { TicketIndex, type IndexItem } from './TicketIndex'
 
 const appearanceNames: Record<Appearance, string> = {
   dark: '暗黑（默认）',
@@ -77,33 +86,46 @@ export function Settings({
     }
   }
   const showLook = Boolean(brandPanel) || Boolean(appearance && onAppearance)
-  const sections: Array<[string, string]> = [['开播连接', 'setting-0']]
-  if (showLook) sections.push(['外观与包装', 'setting-1'])
-  sections.push(['资料与版本', 'setting-2'], ['高级', 'setting-3'])
+  const lowSpace = info.freeGB < 2
+  const sections: IndexItem[] = [['开播连接', 'setting-0', Radio]]
+  if (showLook) sections.push(['外观与包装', 'setting-1', Palette])
+  sections.push(['资料与版本', 'setting-2', Archive], ['高级', 'setting-3', SlidersHorizontal])
+
+  function followScroll(pane: HTMLDivElement) {
+    const top = pane.getBoundingClientRect().top
+    const atEnd = pane.scrollHeight - pane.scrollTop - pane.clientHeight <= 1
+    let current = sections[0][1]
+    for (const [, id] of sections) {
+      const heading = document.getElementById(id)
+      if (!heading) continue
+      const offset = heading.getBoundingClientRect().top - top
+      // At the bottom several links may land at the same scroll position.
+      if (atEnd && id === activeNav && offset >= 0 && offset < pane.clientHeight) return
+      if (offset <= pane.clientHeight / 4) current = id
+    }
+    if (current !== activeNav) setActiveNav(current)
+  }
+
   return (
-    <div className="subpage settings" data-keep-awake={busy || !!update}>
-      <nav aria-label="设置分区">
-        {sections.map(([title, id]) => (
-          <button
-            key={id}
-            type="button"
-            aria-current={activeNav === id ? 'true' : undefined}
-            onClick={() => {
-              setActiveNav(id)
-              const section = document.getElementById(id)
-              if (section instanceof HTMLDetailsElement) section.open = true
-              section?.scrollIntoView({ block: 'start' })
-            }}
-          >
-            {title}
-          </button>
-        ))}
-      </nav>
-      <div>
-        <h2 id="setting-0">开播连接</h2>
-        <div className="inline">
+    <div className="subpage settings ticket-page" data-keep-awake={busy || !!update}>
+      <TicketIndex
+        title="设置"
+        items={sections}
+        active={activeNav}
+        onSelect={(id) => {
+          setActiveNav(id)
+          const section = document.getElementById(id)
+          if (section instanceof HTMLDetailsElement) section.open = true
+          section?.scrollIntoView({ block: 'start' })
+        }}
+      />
+      <div className="page-content" onScroll={(e) => followScroll(e.currentTarget)}>
+        <header className="page-title" id="setting-0">
+          <h2>开播连接</h2>
+        </header>
+        <div className="inline output-address">
           <span>{m?.outputUrl}</span>
-          <button disabled={!m?.outputUrl} onClick={c.copyOutput}>
+          <button className="primary" disabled={!m?.outputUrl} onClick={c.copyOutput}>
             <Copy />
             复制源地址
           </button>
@@ -112,9 +134,9 @@ export function Settings({
         <details open>
           <summary>开播检查</summary>
           <div className="checks">
-            <span>{c.online ? '服务正常' : '服务断开'}</span>
-            <span>{m?.connected ? '输出已接入' : '未接 OBS 浏览器源'}</span>
-            <span>
+            <span data-ok={c.online}>{c.online ? '服务正常' : '服务断开'}</span>
+            <span data-ok={!!m?.connected}>{m?.connected ? '输出已接入' : '未接 OBS 浏览器源'}</span>
+            <span data-ok={!!m?.connected && !!m.receipt && !m.receipt.error}>
               {m?.receipt
                 ? '版本 ' +
                   m.receipt.revision +
@@ -125,7 +147,7 @@ export function Settings({
                   ' ms'
                 : '无画面回执'}
             </span>
-            <span>可用空间 {info.freeGB} GB</span>
+            <span data-ok={!lowSpace}>可用空间 {info.freeGB} GB</span>
           </div>
           {[
             ...new Set([...(m?.errors ?? []), ...(m?.warnings ?? [])]),
@@ -133,7 +155,7 @@ export function Settings({
             m?.receipt?.error,
             m?.media?.warning,
             info.conflicts.length ? '快捷键冲突 ' + info.conflicts.join('、') : '',
-            info.freeGB < 2 ? '资料磁盘空间不足' : '',
+            lowSpace ? '资料磁盘空间不足' : '',
           ]
             .filter(Boolean)
             .map((item) => (
@@ -260,8 +282,8 @@ export function Settings({
           <button onClick={() => desktop.command('quit')}>退出</button>
         </div>
         <details id="setting-3" data-entry="settings" data-unsaved={modified}>
-          <summary>高级：快捷切画排序 / 快捷键 / Stream Deck</summary>
-          <h3>快捷切画排序</h3>
+          <summary>高级：直接切画排序 / 快捷键 / Stream Deck</summary>
+          <h3>直接切画排序</h3>
           <div className="inline">
             {p.pins.map((key, i) => (
               <div className="inline" key={key}>

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 178" fill="none" stroke="white">
+  <defs>
+    <clipPath id="cover">
+      <rect x="83" y="43" width="124" height="124" rx="9"/>
+    </clipPath>
+    <clipPath id="record">
+      <path d="M132 8H272V150H211V52Q211 39 198 39H132Z"/>
+    </clipPath>
+    <path id="wave" d="M62 94C124 56 120 158 218 82"/>
+    <g id="lines">
+      <use href="#wave"/>
+      <use href="#wave" y="5"/>
+      <use href="#wave" y="10"/>
+      <use href="#wave" y="15"/>
+    </g>
+    <g id="grooves">
+      <circle r="40"/>
+      <circle r="44"/>
+      <circle r="48"/>
+      <circle r="52"/>
+    </g>
+  </defs>
+  <g stroke-opacity=".4" stroke-linecap="round">
+    <path d="M7 94H69M39 86H57M245 109H313M262 101H293M72 33H82M77 28V38M258 143H268M263 138V148"/>
+    <circle cx="279" cy="55" r="3"/>
+    <circle cx="48" cy="125" r="2"/>
+  </g>
+  <g transform="rotate(-9 157 90)">
+    <g clip-path="url(#record)">
+      <g transform="translate(207 79)">
+        <circle r="61" stroke-width="2"/>
+        <use href="#grooves" stroke-opacity=".7"/>
+        <use href="#grooves" transform="scale(.64)" stroke-opacity=".4"/>
+        <circle r="13" stroke-width="14"/>
+      </g>
+    </g>
+    <rect x="83" y="43" width="124" height="124" rx="9" stroke-width="2"/>
+    <g clip-path="url(#cover)" stroke-width="1.45">
+      <circle cx="159" cy="83" r="21" fill="white"/>
+      <use href="#lines"/>
+      <use href="#lines" y="20"/>
+      <use href="#lines" y="40" stroke-opacity=".72"/>
+      <use href="#lines" y="60" stroke-opacity=".42"/>
+    </g>
+  </g>
+</svg>

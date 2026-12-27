@@ -52,7 +52,7 @@ export function StudioDialog({
   stop,
   children,
   mode,
-}: FrameProps & { children: ReactNode; mode: 'import' | 'decision' | 'color' }) {
+}: FrameProps & { children: ReactNode; mode: 'import' | 'decision' | 'color' | 'desk' }) {
   const ref = useRef<HTMLDialogElement>(null)
   const exit = useContext(ExitContext)
   useLayoutEffect(() => {
@@ -68,15 +68,27 @@ export function StudioDialog({
       }
     }
     dialog.showModal()
-    const initial = { import: 'textarea', decision: '.dismiss', color: 'input' }
+    const initial = { import: 'textarea', decision: '.dismiss', color: 'input', desk: '.desk-close' }
     dialog.querySelector<HTMLElement>(initial[mode])?.focus({ preventScroll: true })
     return () => dialog.close()
   }, [mode, exit])
 
+  const safety = (
+    <button
+      type="button"
+      className="panic safety"
+      title="立即隐藏画面、停音并中断 BP 与动作"
+      aria-label="急停：立即隐藏画面、停音并中断 BP 与动作"
+      onClick={stop}
+    >
+      <Square />
+      急停
+    </button>
+  )
   return (
     <dialog
       ref={ref}
-      className="shade"
+      className={mode === 'desk' ? 'shade desk-overlay' : 'shade'}
       inert={!!exit}
       aria-hidden={exit ? true : undefined}
       aria-label={title}
@@ -88,17 +100,21 @@ export function StudioDialog({
         cancel()
       }}
     >
-      <div className={mode === 'import' ? 'dialog ss-panel' : 'dialog decision'}>{children}</div>
-      <button
-        type="button"
-        className="panic safety"
-        title="立即隐藏画面、停音并中断 BP 与动作"
-        aria-label="急停：立即隐藏画面、停音并中断 BP 与动作"
-        onClick={stop}
-      >
-        <Square />
-        急停
-      </button>
+      {mode === 'desk' ? (
+        <div className="dialog desk-dialog">
+          <header>
+            <h2>{title}</h2>
+            <button type="button" className="desk-close" aria-label="关闭" onClick={cancel}><X /></button>
+            {safety}
+          </header>
+          {children}
+        </div>
+      ) : (
+        <>
+          <div className={mode === 'import' ? 'dialog ss-panel' : 'dialog decision'}>{children}</div>
+          {safety}
+        </>
+      )}
     </dialog>
   )
 }

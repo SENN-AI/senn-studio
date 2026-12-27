@@ -200,8 +200,8 @@ async function layouts({ w, app, log }, appearance, connected) {
     )
     await w.waitForFunction((width) => Math.abs(innerWidth - width) <= 2, width)
     await w.waitForFunction(() => {
-      const frame = document.querySelector('.preview-frame')?.getBoundingClientRect()
-      const media = document.querySelector('.preview-canvas')?.getBoundingClientRect()
+      const frame = document.querySelector('.screens .preview-frame')?.getBoundingClientRect()
+      const media = document.querySelector('.screens .preview-canvas')?.getBoundingClientRect()
       return frame && media && ['left', 'top', 'right', 'bottom'].every((k) => Math.abs(frame[k] - media[k]) < 2)
     })
     await w.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -234,15 +234,21 @@ async function layouts({ w, app, log }, appearance, connected) {
           step.scrollWidth <= step.clientWidth && step.getBoundingClientRect().right <= rect('.canvas').right,
         ).length,
         toolbar: rect('.utilities').right <= innerWidth && rect('.top nav').right <= rect('.utilities').left,
-        split: rect('.op-pane').right <= rect('.screen').left && rect('.screen').width > 0,
-        exports: rect('.exports').bottom <= rect('.transport').top,
-        panic: rect('.panic').bottom <= innerHeight,
+        split: rect('.screens .screen').width > 0 &&
+          rect('.screens .screen').right <= rect('.ticket-sheet').right &&
+          rect('.ticket-sheet').right <= rect('.ticket-stub').left &&
+          rect('.ticket-stub').right <= innerWidth,
+        exports: rect('.exports').bottom <= rect('.pinned').top &&
+          [...document.querySelectorAll('.exports button')].every(visible),
+        panic: rect('.transport .panic').bottom <= innerHeight && visible(document.querySelector('.transport .panic')),
         common: rect('.cue-buttons').bottom <= rect('.transport').top,
         cueHint: cue.bottom <= rect('.op-pane').bottom && inView(hint),
         cueClearance: viewport.bottom - cue.bottom,
         cueControls: controls.length === 4 && [...controls].every(inView),
-        shortcuts: innerHeight < 680 || rect('.pinned').bottom <= rect('.op-pane').bottom,
-        publish: rect('.publish .primary').bottom <= rect('.transport').top,
+        shortcuts: rect('.pinned').bottom <= rect('.ticket-sheet').bottom + 1 &&
+          [...document.querySelectorAll('.pinned button')].every(visible),
+        publish: rect('.publish .primary').bottom <= rect('.transport').top &&
+          visible(document.querySelector('.publish .primary')),
       }
     })
     await log('layout', { name, ...report })
@@ -267,10 +273,54 @@ async function editDuringBroadcast(a) {
   const second = (p) => p.getByRole('tab', { name: /暮光/ })
   const note = (p) => p.getByLabel('内部备注', { exact: true })
   assert.equal(await w.locator('.cspl-media-strip').count(), 6)
+  const initial = await w.locator('.director').getAttribute('data-appearance')
+  for (const theme of [initial === 'light' ? 'dark' : 'light', initial]) {
+    await button(w, theme === 'dark' ? '切换深色' : '切换浅色').click()
+    await w.locator(`.director.ticket[data-appearance="${theme}"]`).waitFor()
+    const current = await monitor()
+    assert.deepEqual(current.live, before.live)
+    assert.equal(current.signal, before.signal)
+    assert.deepEqual(current.clock, before.clock)
+  }
   await button(w, 'PGM 对比').click()
+  const compare = w.getByRole('dialog', { name: '画面对比' })
+  assert.equal(await compare.locator('.ticket-inspect .screen:visible').count(), 2)
+  assert(await compare.locator('.safety').isVisible())
+  await button(compare, '并排监看').click()
+  await compare.waitFor({ state: 'hidden' })
   assert.equal(await w.locator('.screens .screen:visible').count(), 2)
   await button(w, '单屏').click()
   assert.equal(await w.locator('.screens .screen:visible').count(), 1)
+  await button(w, '放大预览').click()
+  const enlarged = w.getByRole('dialog', { name: '放大预览' })
+  assert.equal(await enlarged.locator('.ticket-inspect .screen:visible').count(), 1)
+  await w.keyboard.press('Escape')
+  await enlarged.waitFor({ state: 'hidden' })
+  assert(await button(w, '放大预览').evaluate((el) => document.activeElement === el))
+  await button(w, '查看赛程').click()
+  const order = w.getByRole('dialog', { name: '查看赛程' })
+  assert.equal(await order.locator('.ticket-order button[aria-pressed=true]').count(), 1)
+  await button(order, '关闭').click()
+  await button(w, '计时').click()
+  const duration = w.getByLabel('自定义分钟')
+  await duration.fill('16')
+  await button(w.locator('.match-strip'), '改本场').click()
+  const edit = w.getByRole('dialog', { name: '改本场' })
+  assert(await edit.getByLabel('内部备注', { exact: true }).isVisible())
+  await button(edit, '关闭').click()
+  await edit.waitFor({ state: 'hidden' })
+  assert.equal(await button(w, '计时').getAttribute('aria-pressed'), 'true')
+  assert.equal(await duration.inputValue(), '16')
+  await duration.fill('10')
+  await button(w, '混音').click()
+  await button(w, '展开混音台').click()
+  const mixer = w.getByRole('dialog', { name: '混音台' })
+  assert.equal(await mixer.locator('.cspl-media-strip').count(), 6)
+  assert.equal(await mixer.locator('audio, video').count(), 0)
+  await button(mixer, '关闭').click()
+  await mixer.waitFor({ state: 'hidden' })
+  await button(w, '现场').click()
+  assert.deepEqual((await monitor()).live, before.live)
   assert.equal(await w.locator('details:not([open])').count(), 0)
   for (const option of ['公告', '中场', 'BP', '对阵']) {
     const scene = w.getByRole('group', { name: '准备画面' }).getByRole('button', { name: '预览' + option, exact: true })
@@ -341,14 +391,14 @@ async function editDuringBroadcast(a) {
   await log('editing', { inlineBP: true, previewOnly: true, detached: true, reopen: true, keyboard: true, liveUnchanged: true })
 }
 async function switchTools({ w, monitor }) {
-  const frame = w.locator('.preview-frame')
+  const frame = w.locator('.screens .preview-frame').first()
   const bounds = await frame.boundingBox()
   const beforeTools = (await monitor()).live
-  for (const [name, content] of [['计时', '开始计时'], ['混音', '混音'], ['现场', '快捷切画']]) {
+  for (const [name, content] of [['计时', '开始计时'], ['混音', '混音'], ['现场', '停提示音']]) {
     await w.getByRole('button', { name, exact: true }).click()
     const tool = w.locator('.desk-content:visible')
     await tool.getByText(content, { exact: true }).waitFor()
-    const indicators = tool.locator('.pin-status, .cue-buttons svg, .clock-readout strong span')
+    const indicators = w.locator('.pin-status, .desk-content:visible .cue-buttons svg, .desk-content:visible .clock-readout strong span')
     const replayed = await indicators.evaluateAll((items) =>
       items.flatMap((item) => item.getAnimations().filter((a) => a instanceof CSSAnimation).map((a) => a.animationName)),
     )
@@ -477,6 +527,9 @@ async function pasteSchedule(a) {
   assert(await button('播胜局曲').isDisabled())
   await w.locator('.choose').getByText('BP').click()
   await w.locator('.no-bp').waitFor()
+  await button('放大预览').click()
+  await w.getByRole('dialog', { name: '放大预览' }).getByRole('button', { name: '选本场' }).click()
+  assert(await w.getByLabel('准备场次').evaluate(el => document.activeElement === el))
   await button('撤销').click()
   await w.locator('.screen .event-card').waitFor()
   await until(() => button('导赛程').evaluate((el) => el === document.activeElement), '撤销后焦点回到导入')
@@ -599,7 +652,8 @@ async function pasteSchedule(a) {
   await w.locator('.save-label').getByText('已保存').waitFor()
   assert.deepEqual((await monitor()).live, before.live)
   await page.screenshot({ path: path.join(root, 'program.png') })
-  await w.locator('.air-info b').filter({hasText:/星火/}).waitFor()
+  await w.locator('.ticket-now').filter({ hasText: /星火/ }).waitFor()
+  await w.locator('.ticket-pending').filter({ hasText: /暮光/ }).waitFor()
   await w.locator('.transport .panic').click()
   await button('显示原场已同步版…').click()
   assert.match(await decision.innerText(), /星火.*北辰/)

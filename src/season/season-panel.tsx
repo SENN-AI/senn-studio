@@ -253,12 +253,13 @@ function Workspace({ book, library, onChange, notify, event, initialTabs, remove
           notify('已放弃这段输入，草稿和播出不变');
         }} />;
     }))}
-    <div className="ss-columns">
-      <section className="ss-surface ss-stack ss-schedule">
+    <div className="ss-columns ticket-page">
+      <section className="ss-surface ss-stack ss-schedule page-index">
         <div className="ss-bar">
           <h3>赛程</h3>
           <button className="ss-end ss-subtle" onClick={() => add(true)}>+ 临时场</button>
-          <button onClick={() => setView('schedule')}>导赛程</button>
+          <button className={selected && selected.id === current?.id ? 'ss-primary' : undefined}
+            onClick={() => setView('schedule')}>导赛程</button>
         </div>
         <div className="ss-filters" data-keep-awake={filteredView}>
           <div className="ss-segments" role="group" aria-label="赛程筛选">
@@ -319,8 +320,8 @@ function Workspace({ book, library, onChange, notify, event, initialTabs, remove
           <button onClick={() => setView('quick')}>快导 BP</button>
         </div>
       </section>
-      <div id="match-editor" role="tabpanel" aria-labelledby={selected && 'tab-' + selected.id}>
-      {selected ? <MatchEditor key={selected.id} event={event} match={selected} library={library} save={edit}
+      <div key={selected?.id} id="match-editor" className="page-content" role="tabpanel" aria-labelledby={selected && 'tab-' + selected.id}>
+      {selected ? <MatchEditor event={event} match={selected} library={library} save={edit}
         bpEntry={<BpImport {...importProps} match={selected} entry={{
           text: paste[selected.id] || '',
           change: text => remember({

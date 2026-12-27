@@ -175,7 +175,7 @@ export function ScheduleImport({ event, library, date, apply, cancel }: Props) {
         </div>
         <label>粘贴赛程（QQ 通知 / 表格 / JSON）
           <textarea ref={textarea} rows={10} disabled={reading} spellCheck={false} value={source} onChange={e => load(e.target.value)}
-            placeholder={'12月12日 小组赛\n18:30 星火 vs 北辰 BO3\n20:00 暮光 vs 待定 BO1'} />
+            placeholder={'2026年12月12日 小组赛\n18:30 星火 vs 北辰 BO3\n20:00 暮光 vs 待定 BO1'} />
         </label>
         <small>表格按日期、时间、左队、右队、赛制、阶段、备注、比分、赛况排列；带表头可换列序，未入库按临时队处理。</small>
         <details><summary>JSON 示例</summary>

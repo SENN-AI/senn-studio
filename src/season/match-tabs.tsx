@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { PanelsTopLeft, Plus, X } from 'lucide-react';
+import { FixtureTeams } from '../director/FixtureTeams.js';
 import { fixture, identity } from './match-editor.js';
 import type { SeasonMatch } from './model.js';
 
@@ -51,10 +52,12 @@ export function MatchTabs({ tabs, active, current, select, close, add, popOut }:
       {tabs.map((match, index) => <div key={match.id} className="ss-tab" role="presentation"
         onAuxClick={event => { if (event.button === 1) dismiss(match.id); }}>
         <button type="button" role="tab" title={identity(match)} id={'tab-' + match.id}
+          aria-label={[match.id === current && '本场', match.time || '--:--', fixture(match)].filter(Boolean).join(' ')}
           aria-selected={active === match.id} aria-controls="match-editor" tabIndex={active === match.id ? 0 : -1}
           onClick={() => select(match.id)} onKeyDown={event => navigate(event, index)}>
-          {match.id === current && <i aria-label="本场" />}
-          <time>{match.time || '--:--'}</time><span>{fixture(match)}</span>
+          {match.id === current && <i aria-hidden="true" />}
+          <time>{match.time || '--:--'}</time>
+          <span className="fixture-heading"><FixtureTeams match={match} variant="target" /></span>
         </button>
         <button type="button" className="ss-close" title="关标签（保留场次）"
           aria-label={'关标签 ' + fixture(match)} onClick={() => dismiss(match.id)}><X size={15} /></button>

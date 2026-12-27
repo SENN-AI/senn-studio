@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 224" fill="none">
+  <defs>
+    <path id="line" d="M-160 98C-12-26 86 158 211 145S378-8 540 74"/>
+    <g id="band" stroke="white" stroke-width="1.25">
+      <use href="#line"/>
+      <use href="#line" x="5" y="4"/>
+      <use href="#line" x="10" y="8"/>
+      <use href="#line" x="15" y="12"/>
+      <use href="#line" x="20" y="16"/>
+    </g>
+    <clipPath id="sky">
+      <path d="M0 0H480V30L540 68C378-14 336 126 211 139S-12-32-160 92Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#sky)">
+    <circle cx="304" cy="89" r="64" fill="white"/>
+    <circle cx="304" cy="89" r="72" stroke="white" stroke-opacity=".48"/>
+  </g>
+  <use href="#band"/>
+  <use href="#band" x="25" y="20"/>
+  <use href="#band" x="50" y="40"/>
+  <use href="#band" x="75" y="60"/>
+  <use href="#band" x="100" y="80"/>
+  <use href="#band" x="125" y="100"/>
+</svg>

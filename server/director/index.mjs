@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { Readable } from 'node:stream'
 import { isDeepStrictEqual } from 'node:util'
 import { createBroadcast } from '../broadcast/index.mjs'
 import { plan } from '../broadcast/plan.mjs'
@@ -13,6 +14,23 @@ import { createStore } from './store.mjs'
 import { installPairing } from '../remote/pairing.mjs'
 export { remoteDeployment } from '../remote/automatic.mjs'
 import { remoteDesk } from '../remote/desk.mjs'
+
+/**
+ * The first JSON action otherwise loads the charset tables synchronously on
+ * the service thread. Initialize the installed parser before announcing ready.
+ * This stream never enters the router or issues an action.
+ * @param {import('express').RequestHandler} parse
+ */
+export async function prepareActionJson(parse) {
+  const input = Object.assign(Readable.from([Buffer.from('{}')]), {
+    headers: { 'content-type': 'application/json', 'content-length': '2' },
+  })
+  await new Promise((resolve, reject) => parse(
+    /** @type {import('express').Request} */ (input),
+    /** @type {import('express').Response} */ ({}),
+    error => error ? reject(error) : resolve(undefined),
+  ))
+}
 
 /**
  * @typedef {import('./store.mjs').ActiveState} State

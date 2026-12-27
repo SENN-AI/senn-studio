@@ -611,7 +611,8 @@ const videoUpload = multer({
   },
 });
 
-app.use(express.json({limit: legacy?'1mb':'32mb'}));
+const parseJson = express.json({limit: legacy?'1mb':'32mb'});
+app.use(parseJson);
 app.use((_req, res, next) => stopping ? res.status(503).json({ error: '本机服务正在退出' }) : next());
 app.use('/assets', (req,res,next)=>{
   if(!legacy&&!mediaPath(decodeURI(req.path)))return res.status(404).end()
@@ -792,7 +793,8 @@ function scheduleBpPlayback() {
 }
 
 if (!legacy) {
-  const {installDirector}=await import('../build/director.mjs');
+  const {installDirector, prepareActionJson}=await import('../build/director.mjs');
+  await prepareActionJson(parseJson);
   director=installDirector({
     get:()=>state, app, io, port, dataDir, exists:assetExists, startBp:scheduleBpPlayback,cancelBp:cancelBpPlayback,
     commit(patch, urgent=false) {

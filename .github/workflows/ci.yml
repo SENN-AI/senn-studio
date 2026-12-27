@@ -32,10 +32,30 @@ jobs:
         run: npm ci
 
       - name: Install Chromium
+        if: runner.os == 'Linux'
         run: npx playwright install --with-deps chromium
 
       - name: Typecheck, lint, test, and build
+        if: runner.os == 'Linux'
         run: npm run check
+
+      # Windows media setup is slow. Only the static part of check and the
+      # Electron download are independent of Chromium. Join both before Vitest.
+      - name: Install Chromium and Electron, typecheck, lint, and check contracts
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npx playwright install --with-deps chromium &
+          chromium=$!
+          result=0
+          npm run typecheck && npm run lint && npm run check:contracts &&
+            node node_modules/electron/install.js || result=$?
+          wait "$chromium" || exit $?
+          exit "$result"
+
+      - name: Test and build
+        if: runner.os == 'Windows'
+        run: npm test && npm run build
 
       - name: Check export runtime
         run: npm run export:check

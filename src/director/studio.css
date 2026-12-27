@@ -95,9 +95,9 @@ body { background: #0b0d10; }
 }
 .color-channel input { width: 100%; padding: 0; accent-color: var(--accent); cursor: pointer; }
 
-.director small, .director .section-line span, .save-label { font-size: 12px; color: var(--sub); }
+.director small, .save-label { font-size: 12px; color: var(--sub); }
 .director :is(button, .air-info, .inline, .offline) svg { width: 16px; height: 16px; flex-shrink: 0; }
-.inline, .section-line, .transport, .air-info, .top, .match-strip, .top nav, .top strong {
+.inline, .transport, .air-info, .top, .match-strip, .top nav, .top strong {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -305,29 +305,8 @@ body { background: #0b0d10; }
 .desk-chooser select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .desk-pickers > :is(span, time, strong) { overflow: hidden; text-overflow: ellipsis; }
 .desk-edit .ss-editor { padding: 0; border: none; background: transparent; gap: 14px; }
-/* Section row capsule actions (Affordance #3) */
-.section-line { display: flex; align-items: center; min-height: 50px; gap: 10px; min-width: 0; }
-.section-line b, .timer-tools b { font-size: 15px; white-space: nowrap; }
-.section-line span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
-.section-line time { white-space: nowrap; font-size: 13px; color: var(--sub); font-variant-numeric: tabular-nums; }
-.director .section-line span, .save-label, .air-info small { font-size: 13px; }
-.section-line button {
-  margin-left: auto;
-  min-height: 30px;
-  font-size: 13px;
-  padding: 4px 11px;
-  flex-shrink: 0;
-  border-radius: 999px;
-  background: var(--key-subtle);
-  border: 1px solid var(--rule);
-  color: var(--ui-text);
-}
-.section-line button:not(:disabled):hover {
-  background: var(--hover);
-  border-color: var(--edge);
-  color: var(--ui-text);
-}
-.section-line button + button { margin-left: 0; color: var(--ui-text); }
+.timer-tools b { font-size: 15px; white-space: nowrap; }
+.save-label, .air-info small { font-size: 13px; }
 
 .pinned button svg, .cue-buttons button svg { color: var(--sub); }
 .cue-buttons { gap: 6px; }
@@ -578,7 +557,7 @@ body { background: #0b0d10; }
 .director .safety { position: fixed; z-index: 30; bottom: 12px; right: var(--pad); }
 
 /* Subpages, library and assets */
-.subpage, .subsections { margin: 20px auto 0; max-width: 1350px; }
+.subpage { margin: 20px auto 0; max-width: 1350px; }
 /* Secondary workspaces keep the same paper edge and safety controls as the desk.
    Each column scrolls in its own right so a long editor cannot hide the index. */
 .workspace {
@@ -1036,13 +1015,11 @@ body { background: #0b0d10; }
 @media (max-height: 760px) {
   .top { height: 48px; }
   .transport { height: 52px; }
-  .section-line { min-height: 43px; }
 }
 @media (max-height: 620px) {
   .top { height: 43px; }
   .transport { height: 46px; }
-  .section-line { min-height: 36px; }
-  .section-line button, .cue-buttons button { min-height: 30px; padding-block: 4px; }
+  .cue-buttons button { min-height: 30px; padding-block: 4px; }
 }
 @media (max-width: 860px) {
   .top nav { gap: 0; }

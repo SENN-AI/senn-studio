@@ -79,22 +79,40 @@ async function desktop() {
   })
   const windows: Desk[] = []
   const replies = new Map<string, boolean>()
+  let failExport: () => void
   class Desk extends EventEmitter {
     visible = false
     destroyed = false
+    hold = new Set<string>()
+    pending = new Map<string, (ok: boolean, session?: string) => void>()
     webContents = Object.assign(new EventEmitter(), {
       setWindowOpenHandler() {}, setAudioMuted() {}, mainFrame: {},
       send: (channel: string, id: string, action: string | { title: string }) => {
         if (channel !== 'request') return
         const key = typeof action === 'string' ? action : action.title
         calls.push(key)
-        if (id) ipcMain.emit('completed', this.event(), id, replies.get(key) ?? key !== 'prepare-exit')
+        if (!id) return
+        const reply = (ok: boolean, session?: string) => {
+          this.pending.delete(key)
+          ipcMain.emit('completed', this.event(), id, ok, session)
+        }
+        if (this.hold.delete(key)) this.pending.set(key, reply)
+        else reply(replies.get(key) ?? key !== 'prepare-exit')
       },
     })
     event() { return { sender: this.webContents, senderFrame: this.webContents.mainFrame } }
     command(key: string, value?: unknown) { return invoke(this.event(), key, value) }
     fromSubframe(key: string) { return invoke({ ...this.event(), senderFrame: {} }, key) }
-    async loadURL() {
+    reload() {
+      this.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+      ipcMain.emit('listening', this.event())
+    }
+    async loadURL(url: string) {
+      if (new URL(url).searchParams.has('capture')) {
+        return new Promise<void>((_resolve, reject) => {
+          failExport = () => reject(Error('PNG 加载失败'))
+        })
+      }
       windows.push(this)
       ipcMain.emit('listening', this.event())
       this.emit('ready-to-show')
@@ -154,11 +172,13 @@ async function desktop() {
   const quit = () => app.emit('before-quit', { preventDefault: () => calls.push('prevented') })
   const activate = () => app.emit('activate')
   const wait = (event: string) => vi.waitFor(() => expect(calls).toContain(event), { interval: 5 })
-  return { start, activate, quit, wait, child, children, windows, calls, replies, activity, finishBackup: () => finishBackup() }
+  return { start, activate, quit, wait, child, children, windows, calls, replies, activity,
+    finishBackup: () => finishBackup(), failExport: () => failExport() }
 }
 
 let cleanup: (() => Promise<void>) | undefined
 afterEach(async () => {
+  vi.useRealTimers()
   await cleanup?.()
   cleanup = undefined
   vi.doUnmock('electron')
@@ -289,6 +309,154 @@ describe('桌面主进程生命周期集成', () => {
     expect(main.visible).toBe(true)
     expect(d.calls).not.toContain('flush-idle')
     expect(d.calls).not.toContain('stop-idle')
+  })
+
+  it('退出检查跨过休眠时间后只释放仍收起的窗口', async () => {
+    const d = await desktop()
+    const main = await d.start()
+    await main.command('editor')
+    const editor = d.windows[1]
+    d.activity.active = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    editor.close()
+    main.close()
+    // 在真实回环 HTTP 响应返回前，让两个窗口的休眠计时器同时到期。
+    vi.advanceTimersByTime(1400)
+    expect(d.calls).not.toContain('sleep')
+    await d.wait('resume-editing')
+    d.activate()
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(editor.destroyed).toBe(true)
+    expect(main.destroyed).toBe(false)
+    expect(main.visible).toBe(true)
+    expect(d.calls.filter(key => key === 'sleep')).toHaveLength(1)
+  })
+
+  it('窗口已拒绝休眠时取消退出不重试，收到任务完成通知后再检查', async () => {
+    const d = await desktop()
+    const main = await d.start()
+    await main.command('editor')
+    const editor = d.windows[1]
+    d.replies.set('sleep', false)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    editor.close()
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(d.calls).toContain('sleep')
+    d.replies.set('退出导播台？', false)
+    d.quit()
+    await d.wait('resume-editing')
+    d.replies.set('sleep', true)
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(editor.destroyed).toBe(false)
+    expect(d.calls.filter(key => key === 'sleep')).toHaveLength(1)
+    await editor.command('activity-finished')
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(editor.destroyed).toBe(true)
+  })
+
+  it.each([
+    { cancel: false, failureAt: 500 },
+    { cancel: false, failureAt: 1900 },
+    { cancel: true, failureAt: 1900 },
+    { cancel: true, failureAt: 3200 },
+  ])('隐藏编辑窗导出失败保留原窗，取消退出=$cancel，失败时间=$failureAt ms', async ({ cancel, failureAt }) => {
+    const d = await desktop()
+    const main = await d.start()
+    await main.command('editor')
+    const editor = d.windows[1]
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const exporting = editor.command('export', 'draft-matchup')
+    d.replies.set('sleep', false)
+    editor.close()
+    if (cancel) {
+      main.hold.add('退出导播台？')
+      d.quit()
+      await vi.advanceTimersByTimeAsync(1500)
+      main.pending.get('退出导播台？')!(false)
+    }
+    await vi.advanceTimersByTimeAsync(failureAt - (cancel ? 1500 : 0))
+    expect(editor.destroyed).toBe(false)
+    d.failExport()
+    await expect(exporting).rejects.toThrow('PNG 加载失败')
+    d.replies.set('sleep', true)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(editor.destroyed).toBe(false)
+    await main.command('editor')
+    expect(editor.visible).toBe(true)
+    editor.close()
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(editor.destroyed).toBe(true)
+  })
+
+  it('休眠回执晚于导出启动时不关窗，失败后其他任务的通知不能清除错误保护', async () => {
+    const d = await desktop()
+    const main = await d.start()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    main.hold.add('sleep')
+    await main.command('background')
+    await vi.advanceTimersByTimeAsync(1400)
+    const exporting = main.command('export')
+    main.pending.get('sleep')!(true, '旧会话')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(main.destroyed).toBe(false)
+    d.failExport()
+    await expect(exporting).rejects.toThrow('PNG 加载失败')
+    await main.command('activity-finished')
+    await main.command('activity-finished')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(main.destroyed).toBe(false)
+    d.activate()
+    expect(main.visible).toBe(true)
+    await expect(main.command('resume')).resolves.toBeUndefined()
+  })
+
+  it.each(['检查中同意', '取消后同意', '检查中否决'])('休眠先发出，退出检查期间的旧回执不能覆盖新编辑，%s', async order => {
+    const d = await desktop()
+    const main = await d.start()
+    await main.command('editor')
+    const editor = d.windows[1]
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    editor.hold.add('sleep')
+    editor.close()
+    await vi.advanceTimersByTimeAsync(1400)
+    main.hold.add('退出导播台？')
+    d.quit()
+    await vi.advanceTimersByTimeAsync(0)
+    const reply = editor.pending.get('sleep')!
+    if (order !== '取消后同意') reply(order === '检查中同意', '旧会话')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(editor.destroyed).toBe(false)
+    main.pending.get('退出导播台？')!(false)
+    await vi.advanceTimersByTimeAsync(0)
+    d.replies.set('sleep', false)
+    if (order === '取消后同意') reply(true, '旧会话')
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(editor.destroyed).toBe(false)
+    expect(d.calls.filter(key => key === 'sleep')).toHaveLength(order === '检查中否决' ? 1 : 2)
+    await expect(editor.command('resume')).resolves.toBeUndefined()
+  })
+
+  it.each(['重开', '重新加载', '替换休眠计时器'])('%s后忽略旧休眠回执，重复通知只触发一次有效检查', async mode => {
+    const d = await desktop()
+    const main = await d.start()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    main.hold.add('sleep')
+    await main.command('background')
+    await vi.advanceTimersByTimeAsync(1400)
+    if (mode === '重开') d.activate()
+    if (mode === '重新加载') {
+      main.reload()
+      await main.command('controls-loaded')
+    }
+    await main.command('activity-finished')
+    await main.command('activity-finished')
+    main.pending.get('sleep')!(true, '过期会话')
+    await vi.advanceTimersByTimeAsync(1399)
+    expect(main.destroyed).toBe(false)
+    await expect(main.command('resume')).resolves.toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(main.destroyed).toBe(mode !== '重开')
+    expect(d.calls.filter(key => key === 'sleep')).toHaveLength(mode === '重开' ? 1 : 2)
   })
 
   it('托盘驻留和启用快捷键后的关闭都不探测空闲', async () => {

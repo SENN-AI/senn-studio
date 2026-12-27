@@ -571,6 +571,7 @@ export function useDirector(
         if (shortcut && !document.hasFocus()) await desktop.command('main')
         if (key !== cancel.current) return
         const accepted = await ask({
+          actionConfirmation: true,
           title: e.info.confirmation?.title ?? '上屏前确认',
           message: e.info.warnings,
           action: e.info.confirmation?.action ?? '确认继续',

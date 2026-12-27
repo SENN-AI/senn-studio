@@ -160,6 +160,44 @@ it.each(['1.0.0', '1.2.34'])('仅接受当前提交匹配 %s 的正式版留存�
   }
 })
 
+it('Windows 只在 Chromium 准备期间并行静态检查与 Electron 安装，仍执行完整 check 和独立打包', () => {
+  const { load } = createRequire(import.meta.url)('js-yaml')
+  const workflow = load(readFileSync('.github/workflows/ci.yml', 'utf8'))
+  const { scripts } = JSON.parse(readFileSync('package.json', 'utf8'))
+  expect(workflow.on).toEqual({ push: { branches: ['**'] }, pull_request: null })
+  expect(workflow.jobs.check.strategy).toEqual({
+    'fail-fast': false, matrix: { os: ['ubuntu-latest', 'windows-latest'] },
+  })
+  const steps = workflow.jobs.check.steps
+  const install = steps.findIndex((step: { run?: string }) => step.run === 'npm ci')
+  expect(install).toBeGreaterThan(-1)
+  const [chromium, check, prepare, test, runtime] = steps.slice(install + 1)
+  const linux = "runner.os == 'Linux'"
+  const windows = "runner.os == 'Windows'"
+  const browser = 'npx playwright install --with-deps chromium'
+  expect(chromium).toMatchObject({ if: linux, run: browser })
+  expect(check).toMatchObject({ if: linux, run: 'npm run check' })
+  expect(prepare).toMatchObject({ if: windows, shell: 'bash' })
+  for (const step of [chromium, check, prepare, test]) expect(step['continue-on-error']).toBeFalsy()
+  const staticChecks = 'npm run typecheck && npm run lint && npm run check:contracts'
+  expect(prepare.run.trim().split(/\s*\n\s*/)).toEqual([
+    browser + ' &', 'chromium=$!', 'result=0',
+    staticChecks + ' &&', 'node node_modules/electron/install.js || result=$?',
+    'wait "$chromium" || exit $?', 'exit "$result"',
+  ])
+  expect(test).toMatchObject({ if: windows, run: 'npm test && npm run build' })
+  expect(staticChecks + ' && ' + test.run).toBe(scripts.check)
+  for (const hook of ['precheck', 'postcheck'])
+    expect(scripts, `Windows 分拆执行 check 不会自动运行 ${hook}，请同步调整 CI 和契约`).not.toHaveProperty(hook)
+  expect(runtime.run).toBe('npm run export:check')
+  const pack = steps.findIndex((step: { id?: string }) => step.id === 'windows')
+  expect(steps[pack - 1].run).toBe('npm run test:legacy')
+  expect(scripts['test:legacy']).toContain('--outDir work/legacy-dist && node scripts/verify-source.mjs')
+  expect(steps[pack].if).toBe(windows)
+  expect(steps[pack].run).toContain('npm run dist:win')
+  expect(scripts['dist:win']).toMatch(/^npm run build && install-electron && electron-builder --win nsis --x64 --publish never /)
+})
+
 it('沿用只读 CI、25 分钟预算和打包版 E2E，安装操作只在托管 Windows 分支 push 追加', () => {
   const { load } = createRequire(import.meta.url)('js-yaml')
   const workflow = load(readFileSync('.github/workflows/ci.yml', 'utf8'))

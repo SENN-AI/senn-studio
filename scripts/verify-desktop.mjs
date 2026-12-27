@@ -8,7 +8,7 @@ import { interlocks, damagedSecret, cueDuringSave } from './verify-interlocks.mj
 import { runAcceptance } from './desktop-lifecycle.mjs'
 import { checkReceipt, observeOutput } from './output-receipt.mjs'
 import { desktopSamples, readDesktopEvidence } from './desktop-evidence.mjs'
-import { fixture, freePort, seed, launch, startDesktop, until } from './desktop-harness.mjs'
+import { fixture, freePort, seed, launch, startDesktop, until, withPublishWindow } from './desktop-harness.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
@@ -98,20 +98,42 @@ const png = async (file, root) => {
   assert.deepEqual([data.readUInt32BE(16), data.readUInt32BE(20)], [1920, 1080])
   assert(data.length > 15000)
 }
+export async function snapshotStep(name, stage, run, timeout = 15000) {
+  const label = '截图 ' + name + ' ' + stage
+  const started = performance.now()
+  console.log(label, '开始')
+  let timer
+  try {
+    const result = await Promise.race([
+      run(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error(label + ' 超时 ' + timeout + 'ms')), timeout)
+      }),
+    ])
+    console.log(label, '完成', Math.round(performance.now() - started), 'ms')
+    return result
+  } catch (error) {
+    console.error(label, '失败', Math.round(performance.now() - started), 'ms')
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
 async function snapshot(app, page, name) {
-  await page.evaluate(async () => {
+  await snapshotStep(name, 'fonts+rAF', () => page.evaluate(async () => {
     await document.fonts.ready
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-  })
+  }))
   const url = page.url()
-  const bytes = await app.evaluate(async ({ BrowserWindow }, url) => {
+  const bytes = await snapshotStep(name, 'capturePage', () => app.evaluate(async ({ BrowserWindow }, url) => {
     const w = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === url)
+    if (!w || w.isDestroyed() || w.webContents.isCrashed()) throw Error('截图窗口已关闭或渲染进程崩溃')
     const image = await w.webContents.capturePage(undefined, { stayHidden: true })
     return image.toPNG().toString('base64')
-  }, url)
+  }, url))
   const data = Buffer.from(bytes, 'base64')
   assert(data.length > 2500, name + ' 截图为空')
-  await writeFile(path.join(root, name + '.png'), data)
+  await snapshotStep(name, 'writeFile', () => writeFile(path.join(root, name + '.png'), data))
 }
 async function assertWindowsMuted(app, stage) {
   const windows = await app.evaluate(({ BrowserWindow }) =>
@@ -408,8 +430,101 @@ async function switchTools({ w, monitor }) {
   }
 }
 
+// This fixture starts off air and has exactly one local matchup step. A receipt
+// matching a later monitor snapshot alone would not identify the clicked action.
+export function checkMatchupAction(before, after, matchId, sample) {
+  const { requestedMs, warningsMs, mountedMs, feedbackMs, nextFrameMs, confirmedMs, dispatchedMs } = sample
+  const times = [0, requestedMs, warningsMs, mountedMs, feedbackMs, nextFrameMs, confirmedMs, dispatchedMs]
+  assert(times.every((ms, i) => Number.isFinite(ms) && (!i || ms >= times[i - 1])), '上屏确认时序异常')
+  assert(matchId && !before.live.visible && after.live.visible && after.live.template === 'matchup' &&
+    after.live.match.id === matchId && after.signal === before.signal + 1 &&
+    after.live.revision === before.live.revision + 1 && after.receipt.signal === after.signal &&
+    after.receipt.revision === after.live.revision, '上屏回执与本次对阵动作不符')
+}
+
+export function checkMatchupFeedback(before, after, matchId, sample) {
+  assert(sample.visible && !sample.minimized && sample.throttling && sample.visibility === 'visible',
+    '上屏确认需要可见主台和正常节流')
+  checkMatchupAction(before, after, matchId, sample)
+}
+
+export async function measureMatchup({ w, monitor, ack }, inspect, verifyOutput) {
+  const before = await monitor()
+  const publish = w.locator('.publish .primary')
+  const trace = await publish.evaluateHandle(button => {
+    const selector = 'dialog[open][role=alertdialog]:not([inert]) .decision'
+    if (document.querySelector(selector)) throw Error('上屏前已有确认框')
+    const sample = { frames: [] }
+    performance.clearResourceTimings()
+    button.addEventListener('click', event => {
+      sample.click = event.timeStamp
+      const observer = new MutationObserver(() => {
+        const dialog = document.querySelector(selector)
+        if (!dialog) return
+        observer.disconnect()
+        sample.mountedMs = performance.now() - sample.click
+        dialog.querySelector('footer .primary').addEventListener('click', e => {
+          sample.confirmedMs = e.timeStamp - sample.click
+        }, { once: true, capture: true })
+      })
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] })
+      const measure = () => {
+        const dialog = document.querySelector(selector)
+        sample.frames.push(performance.now() - sample.click)
+        if (!dialog?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+          requestAnimationFrame(measure)
+          return
+        }
+        sample.visibility = document.visibilityState
+        const box = dialog.getBoundingClientRect()
+        if (!dialog.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)))
+          throw Error('上屏确认框被遮挡')
+        // Keep the first visible frame as the metric. Allow it to paint before confirming.
+        sample.feedbackMs = performance.measure('publish-confirmation', { start: sample.click }).duration
+        requestAnimationFrame(() => { sample.nextFrameMs = performance.now() - sample.click })
+      }
+      requestAnimationFrame(measure)
+    }, { once: true, capture: true })
+    return sample
+  })
+  try {
+    const start = performance.now()
+    await publish.click()
+    await w.waitForFunction(t => Number.isFinite(t.nextFrameMs), trace, { timeout: PERF_THRESHOLDS.feedbackMs.fail })
+    const state = await inspect()
+    await w.getByRole('alertdialog', { name: '上屏前确认' }).getByRole('button', { name: '确认继续' }).click()
+    await until(async () => (await monitor()).live.visible, '对阵上屏')
+    const after = await ack('UI matchup')
+    await verifyOutput()
+    const ms = Math.round(performance.now() - start)
+    const timing = await trace.evaluate(({ click, ...sample }) => {
+      const actions = performance.getEntriesByName(location.origin + '/api/action', 'resource')
+      if (actions.length !== 2 || actions[0].responseStatus !== 409 || actions[1].responseStatus !== 200)
+        throw Error('上屏需要一次素材确认和一次获准动作')
+      return {
+        ...sample, requestedMs: actions[0].startTime - click, warningsMs: actions[0].responseEnd - click,
+        dispatchedMs: actions[1].startTime - click,
+      }
+    })
+    const sample = { ms, ...state, ...timing, signal: after.signal, revision: after.live.revision }
+    return { before, after, sample }
+  } finally {
+    await trace.dispose()
+  }
+}
+
+export async function verifyMatchup(a, matchId, verifyOutput, verifyLayout) {
+  await withPublishWindow(a, async (inspect, previous) => {
+    const { before, after, sample } = await measureMatchup(a, inspect, verifyOutput)
+    await a.log('interaction', { ...sample, clicks: 2, withMaterialConfirmation: true })
+    assert(previous.visible || sample.focused, '上屏确认时主台已失去前台焦点')
+    checkMatchupFeedback(before, after, matchId, sample)
+    assert(sample.ms <= PERF_THRESHOLDS.feedbackMs.fail, '包含素材确认的完整上屏超过硬上限')
+  }, verifyLayout)
+}
+
 async function pasteSchedule(a) {
-  const { w, monitor, call, raw, ack, openOutput, log } = a
+  const { w, monitor, call, openOutput, log } = a
   await assertWindowsMuted(a.app, '主窗口加载后')
   assert.equal(await a.app.evaluate(({ app }) => app.getName()), 'SENN Studio')
   assert.equal(await w.title(), 'SENN Studio')
@@ -577,37 +692,15 @@ async function pasteSchedule(a) {
   const page = await openOutput()
   await checkLayouts(true)
   await switchTools(a)
-  const publish = w.locator('.publish .primary')
-  // The first visible confirmation is feedback. The second click and output receipt belong to the full operation.
-  await publish.evaluate(button => {
-    button.addEventListener('click', event => {
-      const measure = () => {
-        const dialog = document.querySelector('dialog[open][role=alertdialog]:not([inert]) .decision')
-        if (dialog?.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
-          performance.measure('publish-confirmation', { start: event.timeStamp })
-        else requestAnimationFrame(measure)
-      }
-      requestAnimationFrame(measure)
-    }, { once: true, capture: true })
-  })
-  const start = performance.now()
-  await publish.click()
-  await w.waitForFunction(() => performance.getEntriesByName('publish-confirmation').length > 0,
-    undefined, { timeout: PERF_THRESHOLDS.feedbackMs.fail })
-  await w.getByRole('button', { name: '确认继续' }).click()
-  await until(async () => (await monitor()).live.visible, '对阵上屏')
-  await ack('UI matchup')
-  await page.getByText('星火', { exact: true }).first().waitFor({ timeout: 5000 })
-  const ms = Math.round(performance.now() - start)
-  const feedbackMs = await w.evaluate(() => performance.getEntriesByName('publish-confirmation').at(-1)?.duration)
-  assert(Number.isFinite(feedbackMs) && feedbackMs >= 0, '未采集到首次上屏确认反馈')
-  await log('interaction', {
-    ms,
-    feedbackMs,
-    clicks: 2,
-    withMaterialConfirmation: true,
-  })
-  assert(ms <= PERF_THRESHOLDS.feedbackMs.fail, '包含素材确认的完整上屏超过硬上限')
+  await verifyMatchup(a, s.studio.book.events[0].currentId,
+    () => page.getByText('星火', { exact: true }).first().waitFor({ timeout: 5000 }),
+    () => verifyOnAirLayout(a, page, s))
+  await finishSchedule(a, lines)
+}
+async function verifyOnAirLayout(a, page, s) {
+  const { w, monitor, call, log } = a
+  const button = (name) => w.getByRole('button', { name, exact: true })
+  const decision = w.getByRole('alertdialog')
   const onAir = await monitor()
   await button('计时').click()
   for (const id of ['dark', 'light']) {
@@ -686,6 +779,11 @@ async function pasteSchedule(a) {
   await button('设置').click()
   await w.locator('dialog.shade').waitFor({ state: 'detached' })
   await snapshot(a.app, w, 'settings')
+}
+async function finishSchedule(a, lines) {
+  const { w, monitor, call, raw, log } = a
+  const button = (name) => w.getByRole('button', { name, exact: true })
+  const decision = w.getByRole('alertdialog')
   await button('退出').click()
   await decision.getByRole('button', { name: '取消' }).click()
   assert((await monitor()).live.visible)

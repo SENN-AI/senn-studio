@@ -219,6 +219,38 @@ describe('赛程预检、差异和原子合并', () => {
     if (header.includes('备注')) expect(rows[0].match.note).toBe('第一行,含"引号"\n第二行');
   });
 
+  const csvStart = '时间,左队,右队,备注\n18:00,甲队,乙队,新备注\n';
+  const jsonFirst = { time: '18:00', teamA: '甲队', teamB: '乙队', note: '新备注' };
+  it.each([
+    ['CSV 引号未闭合', csvStart + '19:00,丙队,丁队,"待核', '第 3 行引号未闭合'],
+    ['CSV 闭引号后有文字', csvStart + '19:00,丙队,丁队,"待核"附注', '第 3 行引号后多出内容'],
+    ['CSV 同义列重复', '时间,左队,teamA,右队\n18:00,甲队,甲队,乙队', '表头有重复列'],
+    ['CSV 多出一列', csvStart + '19:00,丙队,丁队,待核,附注', '第 3 行列数过多'],
+    ['JSON 未闭合', '{"matches":[', 'JSON 格式错误'],
+    ['JSON 场次不是数组', '{"matches":{}}', 'matches 应为数组'],
+    ['JSON 第二场时间无效', JSON.stringify([jsonFirst, { time: '25:00', teamA: '丙队', teamB: '丁队' }]), '第 2 行 时间超出'],
+    ['JSON 队伍对象缺名称', '{"teamA":{},"teamB":"乙队"}', '字段格式错误 teamA'],
+    ['JSON 同义字段重复', JSON.stringify({ ...jsonFirst, 左队: '丙队' }), '表头重复'],
+    ['JSON 阶段超长', JSON.stringify({ ...jsonFirst, stage: '赛'.repeat(25) }), '阶段不能超过 24 字'],
+  ])('%s 时拒绝整批，保留已有场次和备注', (_, input, reason) => {
+    const { event, library } = setup();
+    const existing = setMatch(event, { ...game('one', '18:00'), note: '原备注' });
+    const before = structuredClone(existing);
+    const plan = previewSchedule(input, day, existing, library, {}, 'batch');
+    expect(plan.errors).toEqual([expect.stringContaining(reason)]);
+    expect(plan.next).toBeUndefined();
+    expect(plan.untouched).toBe(1);
+    expect(existing).toEqual(before);
+  });
+
+  it('JSON 阶段恰好 24 字时可以合并', () => {
+    const { event, library } = setup();
+    const stage = '赛'.repeat(24);
+    const plan = previewSchedule(JSON.stringify({ ...jsonFirst, stage }), day, event, library, {}, 'batch');
+    expect(plan.errors).toEqual([]);
+    expect(plan.next?.matches[0].stage).toBe(stage);
+  });
+
   it('延赛支持按原场合并、另建、跳过，保留独立 BP、内部字段、未匹配场和扩展', () => {
     const { library } = setup();
     const first = { ...game('one', '18:00'), note: '保留', extension: { value: 1 } };

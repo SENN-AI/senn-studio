@@ -64,7 +64,7 @@ import '@fontsource/barlow-condensed/latin-800.css';
 import '@fontsource-variable/noto-sans-sc/wght.css';
 import { useHoldingSeconds } from './shared/use-holding-seconds';
 import './styles.css';
-import './product.css';
+import './today-layout.css';
 import './motion.css';
 
 const API = '';

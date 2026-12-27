@@ -167,9 +167,12 @@ jobs:
               push.ref !== env.GITHUB_REF || push.repository.full_name !== env.GITHUB_REPOSITORY ||
               [push.created, push.deleted, push.forced, push.repository.fork].some(flag => flag !== false)) process.exit(1)
           NODE
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
+          head_sha=$(git rev-parse HEAD) || exit "$?"
+          [[ "$head_sha" == "$GITHUB_SHA" ]] || exit 1
           # The shallow checkout still contains the raw parent headers.
-          [[ "$(git cat-file commit HEAD | sed -n '/^$/q; s/^parent //p')" == f9d7729696ae3506c8498c414ff1a14c75521f42 ]] || exit 1
+          commit=$(git cat-file commit HEAD) || exit "$?"
+          parents=$(sed -n '/^$/q; s/^parent //p' <<< "$commit") || exit "$?"
+          [[ "$parents" == 1468038a320344fe5ead081447e10bd96fb40d40 ]] || exit 1
 
       - name: Install locked dependencies
         run: npm ci >/dev/null 2>&1

@@ -133,7 +133,9 @@ jobs:
     if: >-
       github.event_name == 'push' && github.repository == 'SENN-AI/senn-studio' &&
       github.ref == 'refs/heads/verify/senn-studio-20261228' && github.ref_type == 'branch' &&
-      github.run_attempt == '1' && github.event.created && !github.event.deleted && !github.event.repository.fork
+      github.run_attempt == '1' && github.event.before == '3b7a1ae4b7d50146c5c17feea9130bf2b6b652b5' &&
+      github.event.after == github.sha && !github.event.created && !github.event.deleted &&
+      !github.event.forced && !github.event.repository.fork
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
@@ -143,6 +145,7 @@ jobs:
       # Actions compares strings without case sensitivity. Check exact names before checkout.
       - name: Check the one-off Windows runner and ref
         run: |
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == branch && "$GITHUB_RUN_ATTEMPT" == 1 ]] || exit 1
           [[ "$GITHUB_REPOSITORY" == SENN-AI/senn-studio && "$GITHUB_REF" == refs/heads/verify/senn-studio-20261228 ]] || exit 1
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Windows && "$RUNNER_ARCH" == X64 ]] || exit 1
 
@@ -154,6 +157,19 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+
+      - name: Verify the push and the exact parent of the diagnostic commit
+        run: |
+          node <<'NODE' || exit 1
+          const env = process.env
+          const push = JSON.parse(require('node:fs').readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))
+          if (push.before !== '3b7a1ae4b7d50146c5c17feea9130bf2b6b652b5' || push.after !== env.GITHUB_SHA ||
+              push.ref !== env.GITHUB_REF || push.repository.full_name !== env.GITHUB_REPOSITORY ||
+              [push.created, push.deleted, push.forced, push.repository.fork].some(flag => flag !== false)) process.exit(1)
+          NODE
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
+          # The shallow checkout still contains the raw parent headers.
+          [[ "$(git cat-file commit HEAD | sed -n '/^$/q; s/^parent //p')" == f9d7729696ae3506c8498c414ff1a14c75521f42 ]] || exit 1
 
       - name: Install locked dependencies
         run: npm ci >/dev/null 2>&1

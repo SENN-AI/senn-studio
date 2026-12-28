@@ -86,7 +86,7 @@ async function desktop() {
     hold = new Set<string>()
     pending = new Map<string, (ok: boolean, session?: string) => void>()
     webContents = Object.assign(new EventEmitter(), {
-      setWindowOpenHandler() {}, setAudioMuted() {}, mainFrame: {},
+      setWindowOpenHandler() {}, setAudioMuted() {}, stopPainting() {}, mainFrame: {},
       send: (channel: string, id: string, action: string | { title: string }) => {
         if (channel !== 'request') return
         const key = typeof action === 'string' ? action : action.title

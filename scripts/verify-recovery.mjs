@@ -36,7 +36,7 @@ async function changedProgram({ w, call }, save) {
   await save(changed)
   await editor.getByText(/此动作已在别处变更/).waitFor()
   assert.equal(await delay.inputValue(), '100')
-  assert(await editor.getByRole('button', { name: '应用' }).isDisabled())
+  assert(await editor.getByRole('button', { name: '应用步骤' }).isDisabled())
   await editor.getByRole('button', { name: '放弃' }).click()
   assert.equal(await editor.getByLabel('本地操作').inputValue(), 'stop')
   assert.deepEqual(cue(await call('studio')), cue(changed))
@@ -44,7 +44,7 @@ async function changedProgram({ w, call }, save) {
   const renamed = await call('studio')
   cue(renamed).label = '修改后的动作'
   await save(renamed)
-  await editor.getByRole('button', { name: '确认删除' }).waitFor({ state: 'detached' })
+  await editor.getByRole('button', { name: '删除动作' }).waitFor({ state: 'detached' })
   assert.equal(await editor.getByLabel('动作名称').inputValue(), '修改后的动作')
 }
 
@@ -112,13 +112,13 @@ export async function verifyRecovery(startScenario) {
     await until(async () => (await output.locator('.bp-card.is-revealed').count()) === 7, '恢复完整七图')
     const mapped = await raw('action', { action: 'game' })
     assert.equal(mapped.status, 409)
-    assert(mapped.data.warnings.some((line) => /进入比赛.*播放胜利曲/.test(line)))
+    assert(mapped.data.warnings.some((line) => /进入比赛.*播放胜局曲/.test(line)))
     // 动作配置和播出恢复都通过 API 直接更新，先让主窗口载入最新服务端快照再测界面确认。
     await w.reload()
     await w.locator('.live-grid').waitFor()
     await w.locator('.pinned').getByRole('button', { name: '进游戏' }).click()
     const prompt = w.getByRole('alertdialog')
-    await prompt.getByText(/进入比赛.*播放胜利曲/).waitFor()
+    await prompt.getByText(/进入比赛.*播放胜局曲/).waitFor()
     await prompt.getByRole('button', { name: '取消' }).click()
     await prompt.waitFor({ state: 'hidden' })
     assert.deepEqual((await monitor()).live, restored.live)
@@ -192,7 +192,7 @@ export async function verifyRecovery(startScenario) {
     await click('取消')
     assert.equal(await retained.inputValue(), pending)
     await click('放弃')
-    await click('确认放弃')
+    await click('放弃这段 BP')
     await retained.waitFor({ state: 'detached' })
     assert(!(await monitor()).live.visible)
     await removedEvent(a, save, click, other)

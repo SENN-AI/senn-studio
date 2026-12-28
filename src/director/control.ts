@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { activeEvent, importContext, prepareOnlyMatch, type SeasonBook } from '../season/model'
 import { actionContext, appendUploads, immediateStop, mixerContext, usesSyncedOutput, type Snapshot, type Studio } from './model'
+import { monitorScene } from './window-data'
 import type { MediaStatus, MediaCommand, Channel, Track } from '../media/model'
 import type { BroadcastStatus } from '../broadcast/model'
 import { prepareImageForUpload } from '../shared/image-upload'
 import { combineStudio, shareSnapshot } from '../shared/reconcile.mjs'
 import { createSerialTaskQueue } from '../shared/save-queue'
+import { isDraftSaveNotice, resolveDraftSaveNotice, type DraftResolvePhase } from '../shared/save-feedback'
 import type { Appearance, DesktopBridge, LocalSettings, Question } from '../shared/desktop'
 import { useQuestion } from './Dialogs'
 
@@ -112,6 +114,7 @@ export function useDirector(
   initialUndo: UndoEntry[],
   saveSession: (history: UndoEntry[]) => string | false | undefined,
   preview = 'matchup',
+  mini = false,
 ) {
   const previewKey = useRef(preview)
   useLayoutEffect(() => {
@@ -127,7 +130,13 @@ export function useDirector(
   function notify(message: string) {
     setNotice((previous) => ({ message, id: previous.id + 1 }))
   }
-  const [resolving, setResolving] = useState(false)
+  function clearDraftSaveNotice() {
+    setNotice((previous) =>
+      isDraftSaveNotice(previous.message) ? { message: '', id: previous.id + 1 } : previous,
+    )
+  }
+  const [resolvePhase, setResolvePhase] = useState<DraftResolvePhase>()
+  const resolving = resolvePhase !== undefined
   const resolvingNow = useRef(false)
   const [loading, setLoading] = useState(true)
   const [error, fail] = useState('')
@@ -175,7 +184,7 @@ export function useDirector(
   async function leaveEditor() {
     if (committing.current) return false
     if (document.querySelector('[data-saving-password=true]')) {
-      notify('OBS 密码保存中，请稍候')
+      notify('OBS 密码正在保存，请稍候再离开')
       return false
     }
     const fields = document.querySelectorAll<HTMLElement>(
@@ -190,8 +199,8 @@ export function useDirector(
       }
       const inputs = Array.from(fields, (el) => names[el.dataset.entry ?? ''] ?? '素材修改')
       return confirmEdit({
-        title: '放弃未完成修改？',
-        message: [...new Set(inputs), '离开会丢弃以上修改，取消可继续编辑。'],
+        title: '放弃未保存的修改？',
+        message: [...new Set(inputs), '离开会丢弃以上修改（不影响当前在播画面），点「取消」可继续编辑。'],
         action: '放弃修改',
         danger: true,
       })
@@ -200,7 +209,7 @@ export function useDirector(
     if (kind === 'password')
       return confirmEdit({
         title: '放弃未存 OBS 密码？',
-        message: '离开会清空本次输入，已存密码不变。',
+        message: '离开会清空本次输入的密码，已保存的密码和在播画面不变。',
         action: '放弃输入',
         danger: true,
       })
@@ -208,28 +217,28 @@ export function useDirector(
       const what = kind === 'schedule' ? '赛程未合并' : 'BP 未导入'
       return confirmEdit({
         title: what + '，放弃输入？',
-        message: '放弃会清空输入与核对项，草稿与在播画面不变。',
+        message: '放弃会清空本次输入与核对项，已保存草稿和在播画面不变。',
         action: '放弃输入',
         danger: true,
       })
     }
     if (kind === 'action')
       return confirmEdit({
-        title: '放弃未应用动作？',
-        message: '当前动作尚未应用，已配动作保持不变。',
+        title: '放弃未应用的动作编排？',
+        message: '当前步骤尚未应用到草稿，离开后保留原有配置，不影响在播画面。',
         action: '放弃修改',
         danger: true,
       })
     if (kind === 'event')
       return confirmEdit({
-        title: '放弃赛事设置？',
-        message: '设置尚未应用，取消可继续编辑。',
+        title: '放弃未应用的赛事设置？',
+        message: '修改尚未应用到草稿，离开后保留原设置；点「取消」可继续编辑。',
         action: '放弃修改',
         danger: true,
       })
     return confirmEdit({
       title: '放弃未保存修改？',
-      message: '继续会丢失表单修改，取消可先保存。',
+      message: '离开会丢失当前表单修改（不影响在播画面），点「取消」可先保存。',
       action: '放弃修改',
       danger: true,
     })
@@ -237,7 +246,7 @@ export function useDirector(
   async function confirmEdit(prompt: Question) {
     if (!(await ask(prompt))) return false
     if (JSON.stringify(state?.studio) === JSON.stringify(current.current?.studio)) return true
-    notify('草稿已变，请核对后重试')
+    notify('草稿已在别处更新，本次操作已取消，请核对后重试')
     return false
   }
   function apply(next: Snapshot) {
@@ -291,7 +300,7 @@ export function useDirector(
     }
   }
   async function reload(force = false, seq = requestSeq.current) {
-    const next = force ? await readAfterConfirmation() : await api<Snapshot>('studio')
+    const next = force ? await readAfterConfirmation() : await api<Snapshot>(mini ? 'studio?view=mini' : 'studio')
     if (!force && seq !== requestSeq.current) return
     if (!force && (committing.current || dirty.current || version.current > next.revision)) return
     if (force) held.current = undefined
@@ -304,6 +313,7 @@ export function useDirector(
     block.current = false
     dirty.current = false
     mark(false)
+    clearDraftSaveNotice()
     if (force) {
       undo.current = []
       setCount(0)
@@ -320,8 +330,7 @@ export function useDirector(
     polling.current = true
     const seq = ++requestSeq.current
     try {
-      const studio = current.current?.studio
-      const target = studio && !activeEvent(studio.book).matches.length ? 'opening' : previewKey.current
+      const target = monitorScene(current.current, previewKey.current)
       const info = await api<Monitor>('monitor?scene=' + encodeURIComponent(target))
       if (seq !== requestSeq.current) return
       actionEpoch.current = Math.max(actionEpoch.current, info.epoch)
@@ -389,18 +398,22 @@ export function useDirector(
     apply(dirty.current ? { ...accepted, studio } : accepted)
   }
   async function saveEdits() {
-    if (block.current) throw Error('草稿未保存，请先处理保存提示')
+    if (block.current)
+      throw Error(
+        '自动保存已暂停，草稿尚未保存；请先点提示栏「重试保存」「保留本窗修改」或「载入最新」（断线时先点「重连」）。',
+      )
     try {
       while (dirty.current && current.current) {
         const sent = current.current
         acceptWrite(sent, await writeDraft(sent))
       }
     } catch (e) {
+      const isConflict = e instanceof Failure && Boolean(e.info.conflict)
       resolveAt.current = undefined
-      setConflict(e instanceof Failure && e.info.conflict ? e.info.revision : undefined)
+      setConflict(isConflict ? e.info.revision : undefined)
       block.current = true
       fail(
-        e instanceof Failure && e.info.conflict
+        isConflict
           ? '另一个窗口也改了同一处。请核对后选择要保留的内容。'
           : e instanceof TypeError
             ? '无法连接本机服务，修改已留在本窗口。'
@@ -416,6 +429,7 @@ export function useDirector(
   function change(studio: Studio, record = true) {
     if (!current.current) return
     if (record) remember(current.current.studio, studio)
+    clearDraftSaveNotice()
     dirty.current = true
     mark(true)
     apply({ ...current.current, studio })
@@ -473,24 +487,24 @@ export function useDirector(
     try {
       const reverted = combineStudio(prev.after, prev.before, current.current.studio)
       change(reverted, false)
-      notify('已撤销，在播画面不变')
+      notify('已撤销上一步修改，在播画面不变')
       undo.current.pop()
       setCount(undo.current.length)
     } catch (error) {
       notify(error instanceof Error && 'code' in error && error.code === 'EXPIRED'
-        ? '对阵、图池或 BP 已变，无法撤销，请重核 BP。'
-        : '其他窗口已改同一项，已保留最新草稿')
+        ? '对阵、七图池或 BP 已被修改，无法撤销，请重核 BP。'
+        : '其他窗口已改同一项，已取消撤销并保留最新草稿')
     }
   }
   async function resolve(keep: boolean) {
     if (resolvingNow.current) return
     resolvingNow.current = true
-    setResolving(true)
+    setResolvePhase(keep && !conflict ? 'writing' : 'confirm')
     try {
       return await resolveDraft(keep)
     } finally {
       resolvingNow.current = false
-      setResolving(false)
+      setResolvePhase(undefined)
       retrySleep()
     }
   }
@@ -500,12 +514,13 @@ export function useDirector(
       if (
         !(await confirmEdit({
           title: '载入最新草稿？',
-          message: '本窗未保存修改将被放弃，在播画面不变。',
+          message: '将放弃本窗口未保存的修改并载入最新草稿，当前在播画面不变。',
           action: '放弃并载入',
           danger: true,
         }))
       )
         return
+      setResolvePhase('loading')
       await reload(true)
       notify('已载入最新草稿，在播不变')
       return true
@@ -514,11 +529,12 @@ export function useDirector(
       conflict &&
       !(await confirmEdit({
         title: '保留本窗修改？',
-        message: '仅用本窗值覆盖冲突字段，其余合并最新内容。',
+        message: '仅用本窗口内容覆盖冲突字段，其余部分合并最新草稿，不影响当前在播画面。',
         action: '保留并合并',
       }))
     )
       return
+    setResolvePhase('writing')
     resolveAt.current = conflict
     block.current = false
     await flush()
@@ -572,9 +588,9 @@ export function useDirector(
         if (key !== cancel.current) return
         const accepted = await ask({
           actionConfirmation: true,
-          title: e.info.confirmation?.title ?? '上屏前确认',
+          title: e.info.confirmation?.title ?? (payload.hidden ? '更新输出页并保持隐藏？' : '上屏前确认'),
           message: e.info.warnings,
-          action: e.info.confirmation?.action ?? '确认继续',
+          action: e.info.confirmation?.action ?? (payload.hidden ? '仍更新不上屏' : '仍然上屏'),
         })
         if (!accepted || key !== cancel.current) return
         if (dirty.current || request.payload.revision !== version.current) {
@@ -586,7 +602,7 @@ export function useDirector(
           payload: { ...request.payload, approved: e.info.approved, liveRevision: e.info.liveRevision },
         })
       }
-      if (action === 'emergency') notify('已下达急停，请核对 OBS 画面和声音')
+      if (action === 'emergency') notify('已发送急停指令，请立即在 OBS 核对画面与声音')
       return result
     } catch (e) {
       sleepAfterWork = false
@@ -605,7 +621,7 @@ export function useDirector(
       await refresh()
     } catch (error) {
       sleepAfterWork = false
-      notify(String(error))
+      notify(error instanceof Error ? error.message : String(error))
     } finally {
       actionFinished()
     }
@@ -632,12 +648,12 @@ export function useDirector(
     }
   }
   async function copyOutput() {
-    if (!monitor?.outputUrl) return notify('等待服务提供源地址')
+    if (!monitor?.outputUrl) return notify('等待本机服务就绪后获取源地址')
     try {
       await navigator.clipboard.writeText(monitor.outputUrl)
-      notify('已复制源地址')
+      notify('已复制 OBS 来源地址')
     } catch {
-      notify('剪贴板不可用，请手动复制地址')
+      notify('剪贴板不可用，请手动复制上方源地址')
     }
   }
   function act(action: string, params?: Record<string, unknown>) {
@@ -730,19 +746,26 @@ export function useDirector(
       unsubscribe()
     }
   }, [])
+  const message = resolveDraftSaveNotice(notice.message, {
+    online,
+    blocked: Boolean(error),
+    conflict: Boolean(conflict),
+    saving,
+    resolving: resolvePhase,
+  })
   useEffect(() => {
-    if (notice.message) {
+    if (message) {
       const id = setTimeout(() => notify(''), 5200)
       return () => clearTimeout(id)
     }
-  }, [notice])
+  }, [notice, message])
   return {
     state,
     monitor,
     mix,
     setClock,
     conflict,
-    message: notice.message,
+    message,
     noticeId: notice.id,
     resolving,
     copyOutput,

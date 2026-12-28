@@ -132,7 +132,7 @@ export class MediaSession {
 
   private choose(kind: Channel, how: Selection, id?: string) {
     if (kind === 'holding' && this.config.holdingSource !== 'music') {
-      this.warn('请先将中场声源切换为挂机音乐');
+      this.warn('请先将中场声源切换为「中场音乐」');
       return;
     }
     const current = this.active.get(kind);

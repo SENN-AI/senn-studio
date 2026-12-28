@@ -17,7 +17,7 @@ export function endpoint(config) {
   if (config.enabled !== true) throw new Error('OBS 联动未开启');
   const { port, host } = config;
   if (host !== '127.0.0.1' && host !== 'localhost' && host !== '[::1]') {
-    throw new Error('OBS 仅允许本机回环地址');
+    throw new Error('出于安全考虑，OBS 联动仅支持连接本机地址（127.0.0.1 或 [::1]）');
   }
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('OBS 端口无效');
   return `ws://${host === 'localhost' ? '127.0.0.1' : host}:${port}`;
@@ -65,7 +65,7 @@ export function connect(url, getPassword, onDisconnect, onEvent) {
 
   /** @param {{ rpcVersion?: unknown, authentication?: { challenge?: unknown, salt?: unknown } }} data */
   function identify({ rpcVersion, authentication }) {
-    if (rpcVersion !== 1) return close('需要 OBS WebSocket 5.x（RPC 1）');
+    if (rpcVersion !== 1) return close('OBS WebSocket 版本不兼容，需要 OBS 28 及以上自带的 WebSocket 5.x');
     /** @type {{ rpcVersion: number, eventSubscriptions: number, authentication?: string }} */
     const data = { rpcVersion: 1, eventSubscriptions: 2 | 4 | 8 | 128 };
     if (authentication) {

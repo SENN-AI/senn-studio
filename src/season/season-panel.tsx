@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LibraryState } from '../shared/state.js';
+import { draftSaveFeedback, type DraftSaveState } from '../shared/save-feedback.js';
 import {
   activeEvent, chooseCurrent, emptyMatch, keyOf, newEvent, ordered, prepareOnlyMatch, refreshTeam, schedulePage, setMatch, statuses,
   updateEvent, type SeasonBook, type SeasonEvent, type SeasonMatch,
@@ -22,6 +23,7 @@ export type SeasonPanelProps = {
   library: LibraryState;
   onChange: (next: SeasonBook, reviewedImport?: boolean) => Promise<boolean>;
   notify: (msg: string) => void;
+  saveState?: DraftSaveState;
 };
 
 type View = 'list' | 'schedule' | 'bp' | 'quick' | SettingsAction;
@@ -44,6 +46,53 @@ function showDate(date: string, page: number): Filter {
 function locate(matches: SeasonMatch[], match: SeasonMatch): Filter {
   const index = matches.filter(item => item.date === match.date).findIndex(item => item.id === match.id);
   return showDate(match.date, Math.max(0, Math.floor(index / 4)));
+}
+
+export function scheduleDisplayPage(
+  orderedMatches: SeasonMatch[],
+  schedule: ReturnType<typeof schedulePage>,
+): number | undefined {
+  const first = schedule.matches[0];
+  if (!first) return undefined;
+  const index = orderedMatches
+    .filter(item => item.date === schedule.date)
+    .findIndex(item => item.id === first.id);
+  return index >= 0 ? Math.floor(index / 4) : undefined;
+}
+
+export function pinScheduleTarget(
+  event: SeasonEvent,
+  viewDate: string,
+  page: number,
+  filtered: SeasonMatch[],
+  saveState?: DraftSaveState,
+): { schedule: { date: string; page: number }; message: string } {
+  const activeDay = filtered.filter(item => !item.disposition);
+  const visible = filtered.slice(page * 4, page * 4 + 4);
+  const visibleActive = visible.filter(item => !item.disposition);
+  const targetMatch = visibleActive.length
+    ? visibleActive[visibleActive.length - 1]
+    : filtered.slice(page * 4).find(item => !item.disposition) ?? activeDay[activeDay.length - 1];
+  const activePage = targetMatch
+    ? Math.floor(activeDay.findIndex(item => item.id === targetMatch.id) / 4)
+    : 0;
+  const schedule = { date: viewDate, page: Math.max(0, activePage) };
+  const projected = schedulePage({ ...event, schedule });
+  if (!activeDay.length) {
+    const summary = projected.matches.length
+      ? `该日场次均已延期或取消，「今日赛程」预告仍将显示 ${projected.date || '日期待定'} 的正常场次`
+      : '当前赛事全部场次均已延期或取消，「今日赛程」预告暂无可播场次';
+    return { schedule, message: draftSaveFeedback(summary, saveState) };
+  }
+  if (!visibleActive.length) {
+    const summary = `当前页场次均已延期或取消，「今日赛程」预告将显示该日第 ${projected.page + 1} 页正常场次`;
+    return { schedule, message: draftSaveFeedback(summary, saveState) };
+  }
+  if (activeDay.length < filtered.length) {
+    const summary = `已应用为「今日赛程」预告第 ${projected.page + 1} 页（共 ${projected.pages} 页，自动跳过延期/取消场次）`;
+    return { schedule, message: draftSaveFeedback(summary, saveState) };
+  }
+  return { schedule, message: draftSaveFeedback('已将当前页设为「今日赛程」预告页', saveState) };
 }
 
 function dateKeywords(date: string) {
@@ -87,13 +136,13 @@ function PendingBp({ label, text, reason, reopen, discard, notify }: {
       {confirm ? <>
         <span className="ss-warning" role="alert">放弃后无法找回这段输入。</span>
         <button onClick={() => setConfirm(false)}>取消</button>
-        <button onClick={discard}>确认放弃</button>
+        <button onClick={discard}>放弃这段 BP</button>
       </> : <button className="ss-end ss-subtle" onClick={() => setConfirm(true)}>放弃</button>}
     </div>
   </section>;
 }
 
-function Workspace({ book, library, onChange, notify, event, initialTabs, removedTabs = [], rememberTabs, popOut, history, leaveEditor }: SeasonPanelProps & { event: SeasonEvent }) {
+function Workspace({ book, library, onChange, notify, saveState, event, initialTabs, removedTabs = [], rememberTabs, popOut, history, leaveEditor }: SeasonPanelProps & { event: SeasonEvent }) {
   const [view, setView] = useState<View>('list');
   const [bpTarget, setBpTarget] = useState<SeasonMatch>();
   const matches = ordered(event.matches).map(m => ({
@@ -153,7 +202,10 @@ function Workspace({ book, library, onChange, notify, event, initialTabs, remove
   const pages = Math.max(1, Math.ceil(filtered.length / 4));
   const page = Math.min(filter.page, pages - 1);
   const visible = filtered.slice(page * 4, page * 4 + 4);
-  const isSchedule = !query && viewDate !== null && schedule.date === viewDate && schedule.page === page;
+  const scheduleTargetPage = scheduleDisplayPage(matches, schedule);
+  const isSchedule = scheduleTargetPage !== undefined && !query && viewDate !== null &&
+    schedule.date === viewDate && page === scheduleTargetPage;
+  const canPinSchedule = !isSchedule && !!visible.length && !query && viewDate !== null;
   const todayEmpty = !!matches.length && !filter.query && filter.date === allDates &&
     filter.scope === 'today' && !matches.some(item => item.date === todayDate);
   const showItemDate = viewDate === null;
@@ -216,14 +268,14 @@ function Workspace({ book, library, onChange, notify, event, initialTabs, remove
     save(value);
     closeTab(id);
     if (!remaining.length) setFilter(emptyFilter);
-    notify('已删场次，在播版本不变');
+    notify('已删除该场次，当前在播画面不变（可撤销）');
   }
   async function acceptSettings(value: SeasonEvent) {
     const applied = view === 'settings' ? await save(value)
       : await onChange({ ...book, activeId: value.id, events: [...book.events, value] });
     if (!applied) return;
     close();
-    notify(view === 'settings' ? '已应用赛事设置' : '已切换到新赛事');
+    notify(draftSaveFeedback(view === 'settings' ? '赛事设置已应用到草稿' : '已新建并切换准备赛事', saveState));
   }
   const importProps = { event, library, date, apply, cancel };
   if (view === 'settings' || view === 'new' || view === 'copy') {
@@ -290,7 +342,7 @@ function Workspace({ book, library, onChange, notify, event, initialTabs, remove
           })}
           {!visible.length && <div className="ss-empty">
             {!matches.length
-              ? <><span>暂无场次，可批量贴赛程或直接新建。</span><button onClick={() => setView('schedule')}>贴赛程</button></>
+              ? <><span>暂无场次，可批量导赛程或直接新建。</span><button onClick={() => setView('schedule')}>导赛程</button></>
               : todayEmpty
                 ? <><span>今日无比赛</span><button onClick={() => setFilter({ ...emptyFilter, scope: 'all' })}>看全部</button></>
                 : <><span>无匹配场次</span><button onClick={() => setFilter(emptyFilter)}>清筛选</button></>}
@@ -303,10 +355,24 @@ function Workspace({ book, library, onChange, notify, event, initialTabs, remove
         </div>}
         {current && !visible.some(m => m.id === current.id) &&
           <button onClick={() => focus(event, current.id)}>定位本场 · {fixture(current)}</button>}
-        {!!matches.length && !isSchedule && <div className="ss-bar ss-rule">
-          <button onClick={() => setFilter(showDate(schedule.date, schedule.page))}>定位预告页</button>
-          {!isSchedule && !!visible.length && !query && viewDate !== null &&
-            <button onClick={() => { save({ ...event, schedule: { date: viewDate, page } }); notify('赛程预告已使用此页'); }}>用此页做预告</button>}
+        {!!matches.length && !isSchedule && (scheduleTargetPage !== undefined || canPinSchedule) && <div className="ss-bar ss-rule">
+          {scheduleTargetPage !== undefined && <button
+            title="按正常场次定位当前「今日赛程」预告所在日期与页码"
+            onClick={() => setFilter(showDate(schedule.date, scheduleTargetPage))}
+          >
+            跳到预告页
+          </button>}
+          {canPinSchedule &&
+            <button
+              title="按该日正常场次（自动跳过延期/取消场次）设置「今日赛程」预告页"
+              onClick={() => {
+                const pinned = pinScheduleTarget(event, viewDate, page, filtered, saveState);
+                save({ ...event, schedule: pinned.schedule });
+                notify(pinned.message);
+              }}
+            >
+              设为预告页
+            </button>}
         </div>}
         <div className="ss-event ss-stack">
           <select aria-label="赛事与赛季" value={event.id} onChange={e => onChange({ ...book, activeId: e.target.value })}>
@@ -332,7 +398,7 @@ function Workspace({ book, library, onChange, notify, event, initialTabs, remove
           }),
         }} />}
         openBp={() => { setBpTarget(selected); setView('bp'); }} remove={() => remove(selected.id)}
-        choose={() => { onChange(chooseCurrent(book, selected.id)); focus(event, selected.id); notify('已设为本场，预告与中场跟随本场所在页'); }} />
+        choose={() => { onChange(chooseCurrent(book, selected.id)); focus(event, selected.id); notify(draftSaveFeedback('已设为本场，预告与中场按正常场次跟随定位', saveState)); }} />
         : <div className="ss-empty ss-surface"><span>{matches.length ? '从左侧赛程点开场次' : '导赛程，或先建第一场'}</span>
           <button className="ss-primary" onClick={() => add(false)}>+ 新场次</button></div>}
       {selected && selected.id === current?.id && history}

@@ -220,7 +220,7 @@ async function post(route: string, body: unknown, onConflict?: (code: string) =>
   })
   if (response.status === 409 && onConflict) return onConflict((await response.json()).code)
   if (response.status === 507) throw Error('退出前写入失败，请检查磁盘空间和资料目录权限')
-  if (!response.ok) throw Error('本机服务未能完成请求')
+  if (!response.ok) throw Error('本机服务未能完成该操作，请查看当前状态后重试')
 }
 function trigger(action: string) {
   if (isQuitting(lifecycle) || (exitPending(lifecycle) && action !== 'emergency')) return
@@ -279,7 +279,7 @@ async function quit(owner?: BrowserWindow, mode: 'confirm' | 'idle' | 'silent' =
       const accepted = await request(prompt, {
         title: discardBp ? '放弃未导入的 BP 并退出？' : '退出导播台？',
         message: discardBp
-          ? ['场次编辑框中还有未导入的 BP，退出会清空这些输入。取消后可回到赛事管理继续核对。', notice]
+          ? ['场次编辑框中还有未导入的 BP，退出会清空这些输入。取消后可回到「赛程」继续核对。', notice]
           : notice,
         action: discardBp ? '放弃输入并退出' : '退出导播台',
         danger: true,
@@ -293,7 +293,7 @@ async function quit(owner?: BrowserWindow, mode: 'confirm' | 'idle' | 'silent' =
     blocked = participants.find((_win, i) => !flushed[i])
     if (blocked) throw Error('这个窗口还有未保存内容、未导入的 BP 或上传任务。输入已保留，请先处理。')
     if (lifecycle.busyTasks || [main, editor, mini].some((win) => win && !participants.includes(win)))
-      throw Error('有新的窗口或任务，请核对后再退出。')
+      throw Error('刚才打开了新窗口或启动了新任务，请先核对后再退出。')
     if (idle && prefs.hasShortcuts()) return backgroundNotice()
     if (!service && mode === 'confirm') {
       finishExit()
@@ -497,7 +497,7 @@ async function boot() {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '打开 SENN Studio', click: activateMain },
-      { label: '迷你台', click: () => { if (lifecycle.service === 'ready' && !exitPending(lifecycle)) openWindow(true) } },
+      { label: '打开迷你台', click: () => { if (lifecycle.service === 'ready' && !exitPending(lifecycle)) openWindow(true) } },
       { type: 'separator' },
       { label: '紧急停止播出', click: () => trigger('emergency') },
       { label: '退出导播台', click: () => void quit() },
@@ -507,7 +507,7 @@ async function boot() {
     const owner = [main, mini, editor].find(
       (win) => win && !win.isDestroyed() && win.webContents === event.sender,
     )
-    if (isQuitting(lifecycle) || !owner || event.senderFrame !== event.sender.mainFrame) throw Error('操作来源无效')
+    if (isQuitting(lifecycle) || !owner || event.senderFrame !== event.sender.mainFrame) throw Error('操作来源无效，已拒绝执行')
     const ask = (question: Question) => request(owner, question)
     const role = owner === editor ? 'editor' : 'main'
     if (key === 'resume' && owner !== mini) return sleeping.get(role)
@@ -536,7 +536,7 @@ async function boot() {
       return
     }
     if (exitPending(lifecycle) && key !== 'info') throw Error('导播台正在退出')
-    if (lifecycle.service !== 'ready' && ['mini', 'editor', 'export'].includes(key)) throw Error('请先重新连接本机服务')
+    if (lifecycle.service !== 'ready' && ['mini', 'editor', 'export'].includes(key)) throw Error('本机服务尚未连接，请先重新连接后再操作')
     if (key === 'appearance') {
       const appearance = await prefs.command(key, value, ask)
       for (const win of [main, editor, mini]) {

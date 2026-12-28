@@ -13,7 +13,7 @@ describe('直播台输出与试播标记', () => {
   })
 
   it('输出已连接不等于当前信号和版本已收到新回执', () => {
-    expect(outputStatus(true, live, { ...monitor, connected: 0 }, 1001).receipt).toBe('未接 OBS')
+    expect(outputStatus(true, live, { ...monitor, connected: 0 }, 1001).receipt).toBe('未连输出页')
     expect(outputStatus(true, live, { ...monitor, receipt: null }, 1001).receipt).toBe('待确认')
     expect(outputStatus(true, live, { ...monitor, signal: 8 }, 1001).receipt).toBe('待确认')
     expect(outputStatus(true, { ...live, revision: 5 }, monitor, 1001).receipt).toBe('待确认')

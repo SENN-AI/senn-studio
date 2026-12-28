@@ -80,7 +80,7 @@ export class Voice {
     if (!this.media.hasAttribute('src')) this.media.src = this.item.url;
     void this.media.play().catch(error => {
       if (attempt !== this.attempt || this.stopped) return;
-      this.fail(error.name === 'NotAllowedError' ? '输出页禁止播放' : '播放失败');
+      this.fail(error.name === 'NotAllowedError' ? '输出页阻止自动播放，请检查 OBS 浏览器来源音频设置' : '播放失败');
     });
   }
 

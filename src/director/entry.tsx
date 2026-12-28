@@ -25,7 +25,8 @@ import { activeEvent, prepareOnlyMatch, updateEvent, setMatch, type SeasonMatch 
 import type { MediaPanelProps } from '../media/model'
 import { api, desktop, useDirector, upload, type Machine, type UndoEntry } from './control'
 import { restoreSession, saveSession, type DeskView, type WindowSession } from './window-session'
-import { addProfiles, matchProfile, scene, type Snapshot, type Profile } from './model'
+import { addProfiles, matchProfile, type Profile } from './model'
+import type { captureSnapshot } from './window-data'
 import { Mini, LiveDesk, Stop, OutputLine } from './LiveDesk'
 import { Settings } from './Settings'
 import { Decision, DialogLayer, StudioDialog } from './Dialogs'
@@ -70,13 +71,12 @@ async function decodeCaptureArt(customBackground?: string) {
 
 async function capture(mode: string) {
   document.body.className = 'capture'
-  const s = await api<Snapshot>('studio')
-  const draft = mode.startsWith('draft-')
-  const data = draft ? scene(s.studio, s.draft, mode.slice(6)) : s.live
+  const { data, bpPlayback: livePlayback, clock } =
+    await api<ReturnType<typeof captureSnapshot>>('studio?capture=' + encodeURIComponent(mode))
   const bpPlayback =
     data.template === 'bp'
       ? {
-          ...s.live.bpPlayback,
+          ...livePlayback,
           phase: 'complete' as const,
           animateIndex: undefined,
           revealedCount: 7,
@@ -85,7 +85,7 @@ async function capture(mode: string) {
       : undefined
   flushSync(() =>
     root.render(
-      <GraphicRenderer data={{ ...data, bpPlayback, holdingCountdown: s.clock }} visible capture />,
+      <GraphicRenderer data={{ ...data, bpPlayback, holdingCountdown: clock }} visible capture />,
     ),
   )
   await Promise.all([
@@ -130,7 +130,7 @@ function App({ session }: { session?: WindowSession }) {
         .map(([id, text]) => [eventId, id, text]),
     )
     return entries.length ? JSON.stringify(entries) : ''
-  }, session?.undo ?? [], (history) => saveWindow(page, preview, desk, libraryView, tabSessions.current, history), preview)
+  }, session?.undo ?? [], (history) => saveWindow(page, preview, desk, libraryView, tabSessions.current, history), preview, mini)
   const reload = (saved?: Machine) => {
     if (saved) {
       set(saved)
@@ -145,7 +145,7 @@ function App({ session }: { session?: WindowSession }) {
       })
       .catch(() => {
         setInfoError(true)
-        c.notify('无法读取本机设置，请重连')
+        c.notify('无法读取本机设置，请点击重连后重试')
       })
   }
   useEffect(() => desktop.onAppearance(setSelection), [])
@@ -166,7 +166,7 @@ function App({ session }: { session?: WindowSession }) {
       reload()
       await c.refresh()
     } catch {
-      c.notify('本机服务无法启动，请检查目录和端口。')
+      c.notify('无法连接或启动本机服务，请检查资料目录权限和端口占用后重试。')
     }
   }
   const stop = () => c.act('emergency')
@@ -178,10 +178,10 @@ function App({ session }: { session?: WindowSession }) {
         <span role="status">
           {c.message ||
             (infoError
-              ? '无法读取本机设置，请重连'
+              ? '无法读取本机设置，请点击重连后重试'
               : c.loading || s
-                ? '读取数据中…'
-                : '重连本地服务…')}
+                ? '正在读取本机资料…'
+                : '正在重连本机服务…')}
         </span>
         {((!c.loading && !s) || infoError) && (
           <button type="button" onClick={reconnect}>
@@ -206,7 +206,7 @@ function App({ session }: { session?: WindowSession }) {
     void desktop
       .command('appearance', next)
       .then(() => setSelection(next))
-      .catch((e) => c.notify(String(e)))
+      .catch((e) => c.notify(e instanceof Error ? e.message : String(e)))
   }
   const event = activeEvent(studio.book)
   const p = matchProfile(studio)
@@ -341,7 +341,17 @@ function App({ session }: { session?: WindowSession }) {
             </nav>
             {page === '直播台' && <div className="desk-notices">{saveStatus}</div>}
             <div className="inline utilities">
-              <button title="开播连接" aria-label="开播连接" onClick={() => goTo('设置')}>
+              <button
+                title={
+                  !c.online
+                    ? '本机服务已断开，请先在 OBS 隐藏来源再重连'
+                    : m?.connected
+                      ? '已有输出页接入（开播前仍请在 OBS 核对画面与音轨）'
+                      : '打开开播连接设置，复制源地址到 OBS 浏览器来源'
+                }
+                aria-label="开播连接"
+                onClick={() => goTo('设置')}
+              >
                 <span className={'status-dot' + (m?.connected ? ' ok' : '')} />
                 {!c.online ? '服务断开' : m?.connected ? '输出已接入' : '接入 OBS'}
               </button>
@@ -423,6 +433,7 @@ function App({ session }: { session?: WindowSession }) {
                 library={studio.library}
                 book={studio.book}
                 notify={c.notify}
+                saveState={{ online: c.online, blocked: Boolean(c.error), conflict: Boolean(c.conflict) }}
                 onChange={async (book, reviewedImport) => {
                   if (reviewedImport) return !!(await c.submitImport(book))
                   const target = activeEvent(book)
@@ -430,9 +441,9 @@ function App({ session }: { session?: WindowSession }) {
                     m?.live.visible &&
                     target.id !== event.id &&
                     !(await c.confirmEdit({
-                      title: '切换准备区？',
-                      message: '准备「' + target.name + ' ' + target.season + '」，当前在播画面不变。',
-                      action: '切换',
+                      title: '切换准备赛事？',
+                      message: '将控制台准备区切换为「' + target.name + ' ' + target.season + '」，当前在播画面和声音不变。',
+                      action: '切换准备赛事',
                     }))
                   )
                     return false
@@ -466,7 +477,7 @@ function App({ session }: { session?: WindowSession }) {
       {!c.online && (
         <aside className="offline" role="alert">
           <AlertTriangle />
-          服务断开，请先在 OBS 隐藏来源，重连中…
+          本机服务已断开，请先在 OBS 隐藏来源，正在自动重连…
           <button type="button" onClick={reconnect}>重连</button>
         </aside>
       )}
@@ -526,9 +537,9 @@ function App({ session }: { session?: WindowSession }) {
           <button
             type="button"
             disabled={c.resolving}
-            onClick={() => void c.resolve(true).catch((e) => c.notify(String(e)))}
+            onClick={() => void c.resolve(true).catch((e) => c.notify(e instanceof Error ? e.message : String(e)))}
           >
-            {c.resolving ? '处理中…' : c.conflict ? '保留本窗修改' : '重试保存'}
+            {c.resolving ? (c.conflict ? '合并中…' : '保存中…') : c.conflict ? '保留本窗修改' : '重试保存'}
           </button>
           <button
             type="button"

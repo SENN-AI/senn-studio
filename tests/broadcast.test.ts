@@ -314,7 +314,7 @@ describe('本机 WebSocket v5 集成', () => {
     expect(html).toContain('修复来源');
     expect(html).toContain('800 × 1080');
     expect(html).not.toContain('private');
-    expect(html).not.toContain('确认覆盖设置');
+    expect(html).not.toContain('覆盖来源设置');
     const fingerprint = d.status().source?.fingerprint;
     await expect(d.run('obs:repair', { outputUrl, fingerprint })).rejects.toThrow('确认');
     input.settings.height = 600;
@@ -339,7 +339,7 @@ describe('本机 WebSocket v5 集成', () => {
     await expect(d.run('obs:create', { outputUrl })).rejects.toThrow('其他位置');
     input.scene = '赛事';
     obs.inputs.push({ ...input, id: 2 });
-    await expect(d.run('obs:repair', { outputUrl, confirm: true })).rejects.toThrow('歧义');
+    await expect(d.run('obs:repair', { outputUrl, confirm: true })).rejects.toThrow(/多个同名来源.*重命名或移除重复项/);
     expect(obs.changes).toEqual([]);
   });
 

@@ -112,7 +112,7 @@ export function MatchEditor({ match, event, library, save, choose, openBp, bpEnt
         <h3>地图 BP</h3>
         <span className={problem ? 'ss-warning' : ''}>{problem || pair.teamA.name + ' 先手'}</span>
         <button className="ss-end" onClick={openBp}>重导 BP</button>
-        <button className="ss-subtle" title="清 BP 后可更换队伍" onClick={() => setConfirm('clear')}>清 BP</button>
+        <button className="ss-subtle" title="清除已导入的 BP 后才可更换左右队伍" onClick={() => setConfirm('clear')}>清 BP</button>
       </div>
       <ol className="ss-maps" aria-label="七图顺序">
         {deriveBpCards(match.bp).map(({ map, actor, kind, sideChooser, side }, i) =>
@@ -135,9 +135,9 @@ export function MatchEditor({ match, event, library, save, choose, openBp, bpEnt
       <label>内部备注<input value={match.note ?? ''} placeholder="选填" onChange={e => patch({ note: e.target.value })} /></label>
     </div>
     {confirm ? <div className="ss-bar" role="alert" data-keep-awake="true">
-      <span>{confirm === 'remove' ? '删本场及 BP？可撤销，在播不变。' : '清本场 BP？可撤销，在播不变。'}</span>
+      <span>{confirm === 'remove' ? '将删除本场赛程和 BP，当前在播画面不变（可撤销）。' : '将清除本场已导入的 BP，当前在播画面不变（可撤销）。'}</span>
       <button onClick={() => setConfirm(undefined)}>取消</button>
-      <button onClick={confirm === 'remove' ? remove : clearBp}>确认{confirm === 'remove' ? '删除' : '清除'}</button>
+      <button onClick={confirm === 'remove' ? remove : clearBp}>{confirm === 'remove' ? '删除场次' : '清除 BP'}</button>
     </div> : <div className="ss-bar">
       <label className="ss-check"><input type="checkbox" checked={!!match.temporary} onChange={e => patch({ temporary: e.target.checked })} />临时场</label>
       {remove && <button className="ss-end ss-subtle" onClick={() => setConfirm('remove')}>删场次</button>}

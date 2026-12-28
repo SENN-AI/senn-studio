@@ -28,7 +28,7 @@ export function checkFiles(config: MediaConfig, kind: Channel, files: File[]) {
   for (const file of files) {
     if (!pattern.test(file.name)) return file.name + ' 格式不支持';
     if (!file.size) return file.name + ' 是空文件';
-    if (file.size > max * 1024 * 1024) return file.name + ` 超过 ${max} MB`;
+    if (file.size > max * 1024 * 1024) return file.name + (video ? ' 超过 1 GB' : ` 超过 ${max} MB`);
   }
 }
 

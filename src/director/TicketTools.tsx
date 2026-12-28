@@ -28,9 +28,9 @@ export function ExportControls({ c, draft, live, disabled }: {
                 'export',
                 mode === 'draft' ? 'draft-' + draft : mode,
               )
-              c.notify('已导出 ' + result)
+              c.notify('已导出 PNG：' + result)
             } catch (e) {
-              c.notify(String(e))
+              c.notify(e instanceof Error ? e.message : String(e))
             } finally {
               setExporting('')
             }
@@ -46,9 +46,9 @@ export function ExportControls({ c, draft, live, disabled }: {
         onClick={async () => {
           try {
             const error = await desktop.command('exports')
-            if (error) c.notify('未能打开导出目录，请先导出一张图')
+            if (error) c.notify('导出目录尚未生成，请先导出一张 PNG 图片')
           } catch {
-            c.notify('无法打开导出目录，请检查资料目录')
+            c.notify('无法打开导出目录，请检查本机资料目录权限')
           }
         }}
       >
@@ -69,12 +69,14 @@ export function RestoreOutput({ c, s }: { c: Control; s: Snapshot }) {
         const expected = c.monitor?.previous
         if (
           await c.ask({
-            title: '回退上一版画面？',
+            title: '回退到上一版画面？',
             message: [
-              '将回退至：' + (c.monitor?.previousLabel || '版本 ' + expected),
-              '显示状态与中场计时保持不变。',
+              '目标版本：' + (c.monitor?.previousLabel || '版本 ' + expected),
+              onair.visible
+                ? '当前正在播出，回退后会立即切回上一版画面；中场计时保持不变。'
+                : '当前画面已隐藏，回退后仍保持隐藏，不会立即上屏；中场计时保持不变。',
             ],
-            action: '确认回退',
+            action: '回退到上一版',
           })
         )
           c.act('restore', {

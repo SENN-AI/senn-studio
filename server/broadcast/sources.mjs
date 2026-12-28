@@ -116,7 +116,7 @@ export function assertScene(scenes, sceneName) {
  */
 function singleItem(items, source) {
   const matches = items.filter(item => item.sourceName === source);
-  if (matches.length > 1) throw new Error(`场景中有多个「${source}」，请先在 OBS 消除歧义`);
+  if (matches.length > 1) throw new Error(`场景中有多个同名来源「${source}」，请先在 OBS 中重命名或移除重复项`);
   return matches[0];
 }
 
@@ -176,7 +176,7 @@ export async function writeSource(request, action, source, payload) {
   }
   if (action !== 'obs:repair' || source.state !== 'different' ||
     payload.confirm !== true || !source.fingerprint || payload.fingerprint !== source.fingerprint) {
-    throw new Error('覆盖前请重新检查来源并确认差异');
+    throw new Error('覆盖前请重新检查来源并确认设置差异');
   }
   return request('SetInputSettings', { inputName, inputSettings, overlay: true });
 }

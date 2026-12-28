@@ -41,7 +41,7 @@ import { available as availableTracks } from '../media/model'
 import { Mixer, type MediaPanelProps } from '../media'
 import { listActions } from '../broadcast'
 import { type Control, desktop } from './control'
-import { captions, profile, scene, scenes, matchProfile, outputLabel, differentOutput, immediateStop, validateScene, type Snapshot, type Profile } from './model'
+import { captions, profile, scene, scenes, matchProfile, outputLabel, differentOutput, immediateStop, validateScene, todayScheduleErrors, type Snapshot, type Profile } from './model'
 import { OnboardingBar } from './OnboardingBar'
 import { FixtureTarget, FixtureTeams, FrameSummary } from './FixtureTeams'
 import { DialogLayer, StudioDialog } from './Dialogs'
@@ -167,7 +167,7 @@ export function TimeControls({ s, c }: Props) {
       </div>
       <div className="inline">
         {untilNext > 0 && untilNext <= 604800000 && <button onClick={until}>到下场 · {next?.time}</button>}
-        <button onClick={() => setClock('infinite')}>不限时</button>
+        <button title="中场画面不显示倒计时限制（显示 ∞）" onClick={() => setClock('infinite')}>不限时</button>
       </div>
     </section>
   )
@@ -194,6 +194,7 @@ function Cues({ s, c }: Props) {
         <button
           disabled={!paused && !pause.available}
           className={paused ? 'selected' : ''}
+          title={paused ? '停止提示音、中场媒体和 BP 音乐，保持当前画面显示状态' : undefined}
           onClick={() => c.act(paused ? 'resume' : 'pause')}
         >
           {paused ? <Play /> : <Music />}
@@ -203,9 +204,12 @@ function Cues({ s, c }: Props) {
           <Trophy />
           {victory.text}
         </button>
-        <button onClick={() => c.act('stop')}>
+        <button
+          title={immediateStop(s.studio, 'stop') ? '仅停止暂停曲和胜局曲，不隐藏画面' : '已重新编排停音动作，点击后先核对步骤'}
+          onClick={() => c.act('stop')}
+        >
           <Square />
-          {immediateStop(s.studio, 'stop') ? '停提示音' : '停动作…'}
+          {immediateStop(s.studio, 'stop') ? '停提示音' : '核对停音动作…'}
         </button>
         <button
           aria-label={muteLabel}
@@ -218,7 +222,7 @@ function Cues({ s, c }: Props) {
         </button>
       </div>
       {!!missing.length && (
-        <small className="cue-hint">素材 → 音视频 · 添加或启用{missing.join('、')}曲</small>
+        <small className="cue-hint">请先到「素材 → 音视频」添加或启用{missing.join('、')}曲</small>
       )}
     </>
   )
@@ -226,9 +230,12 @@ function Cues({ s, c }: Props) {
 export function Stop({ c }: Pick<Props, 'c'>) {
   return (
     <div className="inline rescue">
-      <button onClick={() => c.act('hide')}>
+      <button
+        title={immediateStop(c.state?.studio, 'hide') ? '仅隐藏播出画面，保留已同步版本与中场计时' : '已重新编排隐藏动作，点击后先核对步骤'}
+        onClick={() => c.act('hide')}
+      >
         <EyeOff />
-        {immediateStop(c.state?.studio, 'hide') ? '隐藏画面' : '隐藏动作…'}
+        {immediateStop(c.state?.studio, 'hide') ? '隐藏画面' : '核对隐藏动作…'}
       </button>
       <button
         className="panic"
@@ -366,18 +373,19 @@ export function LiveDesk({
     draftSynced: sync && !mapped,
     liveVisible: onair.visible,
   })
+  const validation = validateScene(draft, () => true)
   const problem = needMatch ? '请先选本场' : prereq ? issue :
     active?.disposition && ['matchup', 'bp'].includes(selected) ? '本场已延期或取消，请调整安排' :
-      validateScene(draft, () => true).errors[0]
+      (!empty && selected === 'today' ? todayScheduleErrors(event, validation)[0] : validation.errors[0])
   const events = studio.book.events
   const eventPicker = events.length > 1 && (
     <select aria-label="准备赛事" value={event.id} onChange={async (e) => {
       const book = prepareOnlyMatch({ ...studio.book, activeId: e.target.value })
       const target = activeEvent(book)
       if (onair.visible && !(await c.confirmEdit({
-        title: '切换准备区？',
-        message: '准备「' + target.name + ' ' + target.season + '」，当前在播画面不变。',
-        action: '切换',
+        title: '切换准备赛事？',
+        message: '将控制台准备区切换为「' + target.name + ' ' + target.season + '」，当前在播画面和声音不变。',
+        action: '切换准备赛事',
       }))) return
       c.change({ ...studio, book })
       select(target.currentId ? 'matchup' : 'today')
@@ -421,7 +429,7 @@ export function LiveDesk({
   const airPaired = !onair.card && (onair.template === 'matchup' || onair.template === 'bp')
   const pending = !empty && !problem && !sync && c.online
   const status = !c.online ? '服务断开' : problem ? '未就绪'
-    : sync ? onair.visible ? '已同步' : '就绪 · 隐藏' : '待上屏'
+    : sync ? onair.visible ? '已同步' : '已同步 · 隐藏' : '待上屏'
   const changingSlot = pending && onair.visible && paired && outputScene === selected &&
     onair.match.time && draft.match.time && onair.match.time !== draft.match.time
   const fixtureStatus = active?.disposition ? '延期/取消' : active?.status === 'finished' ? '已结束' : ''
@@ -487,7 +495,15 @@ export function LiveDesk({
         aria-label={Object.hasOwn(scenes, key) ? '切画 · ' + name : name}
         data-live={live}
         data-preview={ready}
-        title={live ? '在播 · ' + outputTitle : ready ? '直接切入 · ' + draftTitle : '直接切画 · ' + name}
+        title={
+          live
+            ? '在播 · ' + outputTitle
+            : key === 'game'
+              ? '默认隐藏本软件画面并停提示音、中场与 BP 音乐（不切 OBS 场景）'
+              : ready
+                ? '直接切入 · ' + draftTitle
+                : '直接切画 · ' + name
+        }
         aria-description={live ? '在播' : ready ? '直接切入当前预览' : '直接切画'}
         onClick={() => { inspect(undefined); launch(key) }}
       >
@@ -565,7 +581,15 @@ export function LiveDesk({
                     {active ? '备下一场' : '备首场'}
                     <ArrowRight />
                   </button>
-                ) : <button onClick={() => desktop.command('quit')}>收工</button>}
+                ) : (
+                  <button
+                    title="退出导播台（先保存草稿、隐藏画面并停音）"
+                    aria-label="收工并退出导播台"
+                    onClick={() => desktop.command('quit')}
+                  >
+                    收工
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -611,7 +635,7 @@ export function LiveDesk({
           </div>
           {empty ? (
             <div className="desk-setup">
-              <span>先建一场对阵，接入 OBS 后试播。</span>
+              <span>先建一场对阵，在 OBS 添加浏览器来源后即可试播。</span>
               <button onClick={editBp}>贴 BP</button>
               <button onClick={() => manage('manage')}>管赛程</button>
             </div>
@@ -636,9 +660,9 @@ export function LiveDesk({
               {hasProgram && (
                 <button
                   onClick={() => comparing ? setComparison(false) : inspect('画面对比')}
-                  title={comparing ? '恢复单屏预览' : '对比预览与已同步画面'}
+                  title={comparing ? '恢复单屏预览' : '对比当前预览与已同步播出画面（PGM）'}
                 >
-                  <Columns2 />{comparing ? '单屏' : 'PGM 对比'}
+                  <Columns2 />{comparing ? '单屏' : '画面对比'}
                 </button>
               )}
             </div>
@@ -654,7 +678,7 @@ export function LiveDesk({
                 <strong key={onair.revision} title={outputTitle}>
                   <FrameSummary frame={onair} label={captions[onair.card || onair.template]} />
                 </strong>
-              ) : <span>暂无已同步画面</span>}
+              ) : <span>尚未上屏画面</span>}
               <RestoreOutput s={s} c={c} />
             </div>
           </div>
@@ -676,7 +700,11 @@ export function LiveDesk({
                 {!empty && !sync && !problem && (
                   <button
                     disabled={publish.secondaryDisabled}
-                    title="仅同步 OBS 画面内容，暂不显示"
+                    title={
+                      onair.visible
+                        ? '将当前预览推送到输出页并隐藏在播画面（会立即撤下当前画面）'
+                        : '仅将当前预览预载到输出页，继续保持隐藏不上屏'
+                    }
                     onClick={() => c.act(selected, {
                       hidden: true, liveRevision: onair.revision, liveVisible: onair.visible,
                     })}
@@ -686,7 +714,7 @@ export function LiveDesk({
                 )}
                 {onair.revision > 0 && !onair.visible && (empty || !sync || mapped || !!problem) && (
                   <button title={outputTitle} onClick={() => displayOutput('show')}>
-                    {differs ? '显示原场已同步版…' : '显示' + previewLabels[outputScene]}
+                    {differs ? '显示原场画面…' : '显示' + previewLabels[outputScene]}
                   </button>
                 )}
                 {onair.template === 'bp' && onair.revision > 0 && (
@@ -831,7 +859,7 @@ export function Mini({ s, c }: Props) {
                 await desktop.command('pin', !pin)
                 setPin(!pin)
               } catch {
-                c.notify('置顶未更改，请重试')
+                c.notify('窗口置顶状态未切换，请重试')
               }
             }}
           >
@@ -843,11 +871,11 @@ export function Mini({ s, c }: Props) {
         </header>
         <OutputLine s={s} c={c} />
         <div className="inline mini-scenes">
-          <button onClick={() => c.act('game')}>
+          <button title="默认隐藏本软件画面并停提示音、中场与 BP 音乐（不切 OBS 场景）" onClick={() => c.act('game')}>
             <Gamepad2 />
             进游戏
           </button>
-          <button onClick={() => c.act('break')}>
+          <button title="默认切换到中场休息画面" onClick={() => c.act('break')}>
             <Timer />
             切中场
           </button>

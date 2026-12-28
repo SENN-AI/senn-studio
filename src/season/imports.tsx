@@ -37,7 +37,7 @@ function DiffRow({ row, change }: { row: ScheduleChange; change: (value: string)
     {after && before?.bp && before.bp.mode !== after.bestOf && <span className="ss-warning">保留 {before.bp.mode} BP，重录匹配赛制后再用。</span>}
     {after && temps.length > 0 && <small>临时队 · {temps.join('、')}</small>}
     {after && missing.length > 0 && <small>待补 · {missing.join('、')}</small>}
-    {after && !before && (after.note || after.score) && <small>内部 · {[after.score, after.note].filter(Boolean).join(' · ')}</small>}
+    {after && !before && (after.note || after.score) && <small>内部信息 · {[after.score, after.note].filter(Boolean).join(' · ')}</small>}
   </li>;
 }
 
@@ -185,7 +185,7 @@ export function ScheduleImport({ event, library, date, apply, cancel }: Props) {
       <div className="ss-stack">
         <h4>合并预检</h4>
         {fileError && <p className="ss-warning" role="alert">{fileError}</p>}
-        {!preview && <small>{reading ? '读取中…' : '粘贴后自动预检，仅合并选中场次。'}</small>}
+        {!preview && <small>{reading ? '读取文件中…' : '粘贴后自动预检差异，仅合并选中场次，不会清空未提到的其他比赛。'}</small>}
         {preview && <>
           <div role="status">{message}{pending > 0 && ' · 待确认 ' + pending}{preview.untouched > 0 && ' · 其余 ' + preview.untouched + ' 场保留'}</div>
           {rows.length > pageSize && <div className="ss-bar">
@@ -241,7 +241,7 @@ export function BpImport({ event, library, date, apply, cancel, match, entry }: 
   if (entry) return <div className="ss-stack ss-tight" data-pending-bp={!!source.trim()}>
     <div className="ss-bar">
       <h3>地图 BP</h3>
-      {source && <button className="ss-end ss-primary" disabled={review.stale || !result?.next} onClick={commit}>确认导入</button>}
+      {source && <button className="ss-end ss-primary" disabled={review.stale || !result?.next} onClick={commit}>导入 BP</button>}
     </div>
     {warning}
     <textarea rows={2} spellCheck={false} value={source} aria-label="本场 BP 文本"
@@ -256,7 +256,7 @@ export function BpImport({ event, library, date, apply, cancel, match, entry }: 
     <div className="ss-bar">
       <h3>{match ? '导本场 BP' : '快导 BP'}</h3>
       <button className="ss-end" onClick={cancel}>返回</button>
-      <button className="ss-primary" disabled={review.stale || !result?.next} onClick={commit}>{result?.target?.bp ? '替换 BP' : '确认导入'}</button>
+      <button className="ss-primary" disabled={review.stale || !result?.next} onClick={commit}>{result?.target?.bp ? '替换本场 BP' : '导入 BP'}</button>
     </div>
     {warning}
     <div className="ss-split">
@@ -274,7 +274,7 @@ export function BpImport({ event, library, date, apply, cancel, match, entry }: 
           <textarea spellCheck={false} rows={13} value={source} placeholder={example}
             onChange={e => { setSource(e.target.value); setOverride(false); }} />
         </label>
-        <small>自动识别 BO1 / BO3 / BO5；旧写法可省 Left，选边写 pick side CT。</small>
+        <small>自动识别 BO1 / BO3 / BO5；决胜图可省 left，选边写 pick side CT 或 pick side T。</small>
       </div>
       <div className="ss-stack">
         <h4>BP 预览{result?.bp && ' · ' + result.bp.mode}</h4>
@@ -283,7 +283,7 @@ export function BpImport({ event, library, date, apply, cancel, match, entry }: 
         {result?.actors && <span>文本先手 · {result.actors.team1?.name || 'Team1'} / {result.actors.team2?.name || 'Team2'}</span>}
         {result?.target && <strong>{identity(result.target)}</strong>}
         {result?.reversed && <small className="ss-warning">右队先手。本场画面按 BP 顺序，赛程保持原顺序。</small>}
-        {result?.target?.bp && <small>确认后将覆盖这场已有的 {result.target.bp.mode} BP。</small>}
+        {result?.target?.bp && <small>导入后将覆盖本场已有的 {result.target.bp.mode} BP（不影响当前在播画面，可撤销）。</small>}
         {conflict}
         {result?.target && result.bp && !result.error && <ol>
           {cardLabels(result.target, result.bp, !!result.reversed).map((label, index) => <li key={index}>{label}</li>)}

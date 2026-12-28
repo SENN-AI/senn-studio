@@ -11,6 +11,7 @@ import {
 import { copyEvent, emptyMatch, ordered, setMatch, updateEvent } from '../src/season/model.js';
 import { ScheduleImport } from '../src/season/imports.js';
 import { parseSchedule } from '../src/season/schedule-input.js';
+import { pinScheduleTarget, scheduleDisplayPage } from '../src/season/season-panel.js';
 
 const day = '2026-12-12';
 function setup() {
@@ -378,5 +379,188 @@ describe('真实 BP 解析器和联动', () => {
     expect(previewBp(text, event, library, selection).error).toContain('别名');
     library.teams[1].aliases.push('甲队');
     expect(previewSchedule('19:00 甲队 vs 乙队', day, event, library, {}, 'x').errors[0]).toContain('别名');
+  });
+
+  it('前四场延期仅第五场预告时正确换算展示页码并在第 1 页提供跳到预告页', () => {
+    const now = new Date();
+    const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const { book, library } = setup();
+    const base = activeEvent(book);
+    const matches = Array.from({ length: 5 }, (_, index) => ({
+      ...game('d' + (index + 1), `1${index + 1}:00`, today),
+      teamA: { id: 'ta' + index, name: 'TeamA' + (index + 1) },
+      teamB: { id: 'tb' + index, name: 'TeamB' + (index + 1) },
+      disposition: index < 4 ? ('deferred' as const) : undefined,
+    }));
+    const event: SeasonEvent = { ...base, currentId: '', schedule: undefined, matches };
+    const schedule = schedulePage(event);
+    expect(schedule.date).toBe(today);
+    expect(schedule.page).toBe(0);
+    expect(schedule.matches.map((item) => item.id)).toEqual(['d5']);
+
+    const orderedMatches = ordered(event.matches);
+    const targetPage = scheduleDisplayPage(orderedMatches, schedule);
+    expect(targetPage).toBe(1);
+    expect(orderedMatches.slice(targetPage! * 4, targetPage! * 4 + 4).map((item) => item.id)).toEqual(['d5']);
+
+    const html = renderToStaticMarkup(createElement(SeasonPanel, {
+      book: updateEvent(book, event),
+      library,
+      onChange: async () => true,
+      notify() {},
+    }));
+    const listHtml = html.slice(html.indexOf('<div class="ss-list">'), html.indexOf('<div class="ss-event'));
+    expect(listHtml).toContain('TeamA1');
+    expect(listHtml).not.toContain('TeamA5');
+    expect(listHtml).toContain('1 / 2 页');
+    expect(listHtml).toContain('跳到预告页');
+
+    const pinnedFromDeferredPage = pinScheduleTarget(event, today, 0, orderedMatches, {
+      online: true,
+      blocked: false,
+    });
+    expect(pinnedFromDeferredPage.schedule).toEqual({ date: today, page: 0 });
+    expect(pinnedFromDeferredPage.message).toBe(
+      '当前页场次均已延期或取消，「今日赛程」预告将显示该日第 1 页正常场次，正在自动保存',
+    );
+  });
+
+  it('全取消时隐藏无效跳页且不承诺不存在的日期，有其他正常日期时指明实际回落日期', () => {
+    const now = new Date();
+    const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const { book, library } = setup();
+    const base = activeEvent(book);
+    const allCancelled: SeasonEvent = {
+      ...base,
+      currentId: '',
+      schedule: undefined,
+      matches: [{ ...game('c1', '19:00', today), disposition: 'cancelled' }],
+    };
+    const emptySchedule = schedulePage(allCancelled);
+    expect(emptySchedule.matches).toEqual([]);
+    expect(scheduleDisplayPage(ordered(allCancelled.matches), emptySchedule)).toBeUndefined();
+
+    const html = renderToStaticMarkup(createElement(SeasonPanel, {
+      book: updateEvent(book, allCancelled),
+      library,
+      onChange: async () => true,
+      notify() {},
+    }));
+    expect(html).not.toContain('跳到预告页');
+    expect(html).toContain('设为预告页');
+
+    const pinAllCancelled = pinScheduleTarget(allCancelled, today, 0, ordered(allCancelled.matches), {
+      online: true,
+      blocked: false,
+    });
+    expect(pinAllCancelled.message).toBe('当前赛事全部场次均已延期或取消，「今日赛程」预告暂无可播场次，正在自动保存');
+    expect(pinAllCancelled.message).not.toContain('其他有正常场次的日期');
+
+    const pinBlocked = pinScheduleTarget(allCancelled, today, 0, ordered(allCancelled.matches), {
+      online: true,
+      blocked: true,
+      conflict: false,
+    });
+    expect(pinBlocked.message).not.toContain('正在自动保存');
+    expect(pinBlocked.message).toContain('重试保存');
+
+    const withFallbackDate: SeasonEvent = {
+      ...allCancelled,
+      matches: [
+        { ...game('c1', '19:00', today), disposition: 'cancelled' },
+        game('ok2', '20:00', '2026-12-30'),
+      ],
+    };
+    const pinWithFallback = pinScheduleTarget(
+      withFallbackDate,
+      today,
+      0,
+      ordered(withFallbackDate.matches).filter((item) => item.date === today),
+      { online: true, blocked: false },
+    );
+    expect(pinWithFallback.message).toBe(
+      '该日场次均已延期或取消，「今日赛程」预告仍将显示 2026-12-30 的正常场次，正在自动保存',
+    );
+  });
+
+  it('六场仅第一场延期时第二页设为预告页定位第六场，并兼顾跨页与跨日预告换算', () => {
+    const { book } = setup();
+    const base = activeEvent(book);
+
+    // 1. 六场仅首场延期：第 1 页 [m1(延), m2, m3, m4]，第 2 页 [m5, m6]
+    const sixMatches = Array.from({ length: 6 }, (_, index) => ({
+      ...game('m' + (index + 1), `1${index + 1}:00`, day),
+      disposition: index === 0 ? ('deferred' as const) : undefined,
+    }));
+    const sixEvent: SeasonEvent = { ...base, currentId: '', schedule: undefined, matches: sixMatches };
+    const sixOrdered = ordered(sixEvent.matches);
+
+    const pinPage2 = pinScheduleTarget(sixEvent, day, 1, sixOrdered, { online: true, blocked: false });
+    expect(pinPage2.schedule).toEqual({ date: day, page: 1 });
+    const projectedPage2 = schedulePage({ ...sixEvent, schedule: pinPage2.schedule });
+    expect(projectedPage2.matches.map((item) => item.id)).toEqual(['m6']);
+    expect(scheduleDisplayPage(sixOrdered, projectedPage2)).toBe(1);
+    expect(pinPage2.message).toBe('已应用为「今日赛程」预告第 2 页（共 2 页，自动跳过延期/取消场次），正在自动保存');
+
+    const pinPage1 = pinScheduleTarget(sixEvent, day, 0, sixOrdered, { online: true, blocked: false });
+    expect(pinPage1.schedule).toEqual({ date: day, page: 0 });
+    expect(schedulePage({ ...sixEvent, schedule: pinPage1.schedule }).matches.map((item) => item.id)).toEqual([
+      'm2', 'm3', 'm4', 'm5',
+    ]);
+    expect(scheduleDisplayPage(sixOrdered, schedulePage({ ...sixEvent, schedule: pinPage1.schedule }))).toBe(0);
+
+    // 2. 可预告跨页：中间四场延期 [m1..m4, m5..m8(延), m9]，第 2 页全延期时向后定位第 3 页的 m9
+    const midDeferred = Array.from({ length: 9 }, (_, index) => ({
+      ...game('x' + (index + 1), `${String(10 + index).padStart(2, '0')}:00`, day),
+      disposition: index >= 4 && index < 8 ? ('deferred' as const) : undefined,
+    }));
+    const midEvent: SeasonEvent = { ...base, currentId: '', schedule: undefined, matches: midDeferred };
+    const midOrdered = ordered(midEvent.matches);
+    const pinMidDeferred = pinScheduleTarget(midEvent, day, 1, midOrdered, { online: true, blocked: false });
+    expect(pinMidDeferred.schedule).toEqual({ date: day, page: 1 });
+    const projectedMid = schedulePage({ ...midEvent, schedule: pinMidDeferred.schedule });
+    expect(projectedMid.matches.map((item) => item.id)).toEqual(['x9']);
+    expect(scheduleDisplayPage(midOrdered, projectedMid)).toBe(2);
+
+    // 3. 单页可预告跨展示页：[m1, m2, m3(延), m4(延), m5, m6]，仅 1 个正常预告页
+    const splitSingle = Array.from({ length: 6 }, (_, index) => ({
+      ...game('s' + (index + 1), `1${index + 1}:00`, day),
+      disposition: index === 2 || index === 3 ? ('deferred' as const) : undefined,
+    }));
+    const splitEvent: SeasonEvent = { ...base, currentId: '', schedule: undefined, matches: splitSingle };
+    const splitOrdered = ordered(splitEvent.matches);
+    const pinSplitPage2 = pinScheduleTarget(splitEvent, day, 1, splitOrdered, { online: true, blocked: false });
+    expect(pinSplitPage2.schedule).toEqual({ date: day, page: 0 });
+    expect(schedulePage({ ...splitEvent, schedule: pinSplitPage2.schedule }).matches.map((item) => item.id)).toEqual([
+      's1', 's2', 's5', 's6',
+    ]);
+
+    // 4. 跨日回落到另一天前四场延期仅第五场正常
+    const nextDay = '2026-12-13';
+    const crossDayEvent: SeasonEvent = {
+      ...base,
+      currentId: '',
+      schedule: undefined,
+      matches: [
+        { ...game('c1', '19:00', day), disposition: 'cancelled' },
+        ...Array.from({ length: 5 }, (_, index) => ({
+          ...game('n' + (index + 1), `1${index + 1}:00`, nextDay),
+          disposition: index < 4 ? ('deferred' as const) : undefined,
+        })),
+      ],
+    };
+    const crossOrdered = ordered(crossDayEvent.matches);
+    const crossPin = pinScheduleTarget(
+      crossDayEvent,
+      day,
+      0,
+      crossOrdered.filter((item) => item.date === day),
+      { online: true, blocked: false },
+    );
+    const crossProjected = schedulePage({ ...crossDayEvent, schedule: crossPin.schedule });
+    expect(crossProjected.date).toBe(nextDay);
+    expect(crossProjected.matches.map((item) => item.id)).toEqual(['n5']);
+    expect(scheduleDisplayPage(crossOrdered, crossProjected)).toBe(1);
+    expect(crossPin.message).toContain(nextDay);
   });
 });

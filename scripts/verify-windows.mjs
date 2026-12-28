@@ -377,7 +377,7 @@ export async function verifyActionSleep(a) {
   const { app, call, log, ack, action } = a
   await action('matchup')
   const before = await ack('action-sleep')
-  await a.w.getByRole('button', { name: 'PGM 对比', exact: true }).click()
+  await a.w.getByRole('button', { name: '画面对比', exact: true }).click()
   await a.w.getByRole('button', { name: '并排监看', exact: true }).click()
   await a.w.locator('.screens.compare').waitFor()
   for (const reopen of [true, false]) {

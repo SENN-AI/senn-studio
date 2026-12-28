@@ -173,9 +173,9 @@ function createLink(set: (view: View) => void) {
         if (!msg.confirmed && !outage) outage = busy ? sent : seen
         if (msg.confirmed) {
           outage = 0
-          if (view.unknown && !busy) notice = '已重核当前输出'
+          if (view.unknown && !busy) notice = '已恢复当前输出状态'
         }
-        if (view.state?.confirm && !msg.confirm && !busy) notice = '核对失效 · 请重确'
+        if (view.state?.confirm && !msg.confirm && !busy) notice = '核对已失效 · 请重新核对'
         patch({
           state: msg,
           online: true,
@@ -195,7 +195,7 @@ function createLink(set: (view: View) => void) {
     }
     ws.onclose = (e) => {
       if (socket !== ws) return
-      if (e.code === 4001 || e.code === 4003) return end(key ? '电脑已撤权' : '二维码已失效')
+      if (e.code === 4001 || e.code === 4003) return end(key ? '电脑已收回控制权' : '二维码已失效')
       lost()
     }
     function lost() {

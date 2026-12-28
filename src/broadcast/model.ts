@@ -1,4 +1,5 @@
 import { actionLabels, customId } from '../../server/broadcast/catalog.mjs';
+import type { DraftSaveState } from '../shared/save-feedback';
 
 export type BuiltIn = keyof typeof actionLabels;
 export type LocalAction = Exclude<BuiltIn, 'emergency'>;
@@ -76,6 +77,7 @@ export type PanelProps = {
   run: (action: string, payload?: Record<string, unknown>) => Promise<unknown>;
   outputUrl: string;
   notify: (msg: string) => void;
+  saveState?: DraftSaveState;
 };
 
 export function createBroadcastConfig(): BroadcastConfig {

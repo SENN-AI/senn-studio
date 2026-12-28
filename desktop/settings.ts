@@ -115,7 +115,7 @@ export function preferences(profile: string, isolated: string | undefined, prote
   }
   const encrypt = async (value: string) => {
     if (!value) return ''
-    if (!(await safeStorage.isAsyncEncryptionAvailable())) throw Error('系统密钥服务不可用')
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) throw Error('系统密钥服务暂不可用，无法加密保存密码或密钥，请检查系统账户状态')
     return (await safeStorage.encryptStringAsync(value)).toString('base64')
   }
   const decrypt = async (value?: string) => {
@@ -190,7 +190,7 @@ export function preferences(profile: string, isolated: string | undefined, prote
         if (!input?.keys || typeof input.keys !== 'object' || Array.isArray(input.keys) ||
           !Object.values(input.keys).every((k) => typeof k === 'string' && k.length < 90) ||
           ![input.enabled, input.external, input.startAtLogin].every((v) => typeof v === 'boolean'))
-          throw Error('请重新读取本机设置后再保存')
+          throw Error('本机设置数据不完整，已阻止保存，请重新打开设置后再试')
       }
       const merged = mergeSettings(base, edit, config)
       if (merged.conflict) throw Error('另一窗口已更改快捷键，未保存。请核对最新快捷键。')
@@ -222,10 +222,10 @@ export function preferences(profile: string, isolated: string | undefined, prote
         .filter((name) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name))
         .map((name) => fs.readFileSync(path.join(logDir, name), 'utf8'))
       writeJson(dest.filePath, { version, arch: process.arch, logs })
-      return '日志已导出'
+      return '脱敏日志已导出'
     }
     if (['migrate', 'backup', 'relocate'].includes(key)) {
-      if (isolated && key !== 'backup') throw Error('固定资料根模式下不支持切换目录')
+      if (isolated && key !== 'backup') throw Error('当前为独立隔离启动模式，不支持在设置中切换资料目录')
       const selection = await dialog.showOpenDialog({
         title: key === 'migrate' ? '选择含 data 目录的旧版或备份目录' : '选择独立存放位置，将新建子目录',
         properties: ['openDirectory', 'createDirectory'],
@@ -249,15 +249,15 @@ export function preferences(profile: string, isolated: string | undefined, prote
       if (copy.missing) {
         const accepted = await ask({
           title: '切换到缺少素材的副本？',
-          message: '有 ' + copy.missing + ' 个素材引用缺失。确认后将在下次启动时切换，原资料仍会保留。',
-          action: '仍然切换',
+          message: '有 ' + copy.missing + ' 个素材引用缺失。继续后将在下次启动时切换，原资料仍会保留。',
+          action: '下次启动切换',
         })
         if (!accepted) return '未切换，保留副本供核对'
       }
       update({ pending: copy.dest, moveTo: undefined })
       return '副本已核验。下次启动切换，原资料保留在 ' + root
     }
-    throw Error('未识别的桌面操作')
+    throw Error('不支持该桌面操作，请重启导播台后重试')
   }
   return {
     get root() {

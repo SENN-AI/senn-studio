@@ -2,7 +2,7 @@
 
 ## 赛前准备
 
-从 [v1.0.0 发行页](https://github.com/SENN-AI/senn-studio/releases/tag/v1.0.0)下载 Windows x64 安装包 `CSPL-Director-1.0.0-x64.exe`。安装包未签名。可在文件所在目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 .\CSPL-Director-1.0.0-x64.exe`，与发行页的校验值逐位核对。不一致时不要运行。
+从[最新正式版发行页](https://github.com/SENN-AI/senn-studio/releases/latest)下载 Windows x64 安装包。安装包未签名。请在文件所在目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 .\CSPL-Director-*-x64.exe`，按文件名找到本次下载的安装包，与发行页的校验值逐位核对。不一致时不要运行。
 
 已有工作库请先按下方[更新和回退步骤](#收工更新和回退)备份并退出。从 0.3.0 升级时，先停用旧服务，完整备份含 `data` 和 `exports` 的旧目录。
 

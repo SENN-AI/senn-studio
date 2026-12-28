@@ -4,13 +4,13 @@
 
 SENN Studio 是一款电竞赛事导播台，通过一个 OBS 浏览器来源播出画面和声音。导播台内的预览始终静音，编辑草稿不会改变正在播出的版本。
 
-**正式版 v1.0.0** · [发行说明与 SHA-256 校验值](https://github.com/SENN-AI/senn-studio/releases/tag/v1.0.0) · [更新记录](CHANGELOG.md)
+**当前源码 v1.0.1** · [最新正式版与 SHA-256 校验值](https://github.com/SENN-AI/senn-studio/releases/latest) · [更新记录](CHANGELOG.md)
 
 Windows x64 安装包**未签名**。请从本项目的 GitHub Releases 下载，运行前核对 SHA-256。已有工作库的用户请先阅读[更新和回退步骤](docs/operator/QUICK_START.md#收工更新和回退)，停播、备份并从托盘退出后再安装。
 
 | 用途 | 从哪里打开 |
 | --- | --- |
-| 日常打开 · Windows x64 | **[下载 SENN Studio v1.0.0](https://github.com/SENN-AI/senn-studio/releases/download/v1.0.0/CSPL-Director-1.0.0-x64.exe)**，安装后从开始菜单或桌面打开「SENN Studio」，使用本机工作库 |
+| 日常打开 · Windows x64 | 在 **[SENN Studio 最新正式版](https://github.com/SENN-AI/senn-studio/releases/latest)** 下载以 `-x64.exe` 结尾的安装包，安装后从开始菜单或桌面打开「SENN Studio」，使用本机工作库 |
 | 临时预览 · Mac | 首次按[源码与验证](#源码与验证)完成安装，再从 Finder 双击根目录的 [预览 SENN Studio（临时库）.command](预览%20SENN%20Studio（临时库）.command)。每次新建临时库，输出地址看终端。请先退出已有导播台 |
 | 开发 · Mac / Windows | 首次执行 `node senn setup`，日常用 `node senn dev`，提交前用 `node senn check`。本机打包位置见[安装包目录](releases/README.md) |
 
@@ -27,7 +27,7 @@ Windows x64 安装包**未签名**。请从本项目的 GitHub Releases 下载�
 
 ## 日常操作
 
-下表对应当前源码的票根布局。使用 v1.0.0 安装包时，请参照[该版导播指南](https://github.com/SENN-AI/senn-studio/blob/v1.0.0/docs/operator/QUICK_START.md)。
+下表对应当前源码的票根布局。仍在使用上一版的用户请参照[正式版 v1.0.0 导播指南](https://github.com/SENN-AI/senn-studio/blob/v1.0.0/docs/operator/QUICK_START.md)。
 
 主台右上角的太阳或月亮可切换深浅外观。独立编辑窗和迷你台同步切换，OBS 画面和声音保持不变。
 

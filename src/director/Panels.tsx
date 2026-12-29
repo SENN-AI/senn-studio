@@ -246,7 +246,7 @@ export function Library({ s, c, mixer, view, select }: Props & {
                       save({ ...draft, aliases: draft.aliases?.map((a) => a.trim()).filter(Boolean) })
                     }
                   >
-                    保存
+                    应用到草稿
                   </button>
                   <button onClick={() => edit(undefined)}>取消</button>
                 </div>
@@ -323,6 +323,7 @@ export function BrandPanel({ s, c, patch }: Props) {
   return (
     <div className="subpage">
       <h2>赛事包装</h2>
+      <small>改的是当前赛事草稿（自动保存），点「输出」后才在 OBS 生效。</small>
       <div className="inline">
         <button
           aria-pressed={!brand.custom}

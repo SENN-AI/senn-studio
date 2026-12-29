@@ -30,7 +30,7 @@ describe('直播台输出与试播标记', () => {
 
   it('空库忽略旧窗口的试播记录，隐藏同步也不会算成首次试播', () => {
     const empty = { revision: 0, visible: false }
-    expect(outputStatus(true, empty)).toMatchObject({ hasProgram: false, showing: false, title: '未上屏' })
+    expect(outputStatus(true, empty)).toMatchObject({ hasProgram: false, showing: false, title: '未输出' })
     expect(trialCompleted(empty, true)).toBe(false)
     expect(trialCompleted({ ...live, visible: false }, false)).toBe(false)
   })

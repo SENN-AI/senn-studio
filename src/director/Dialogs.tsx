@@ -80,8 +80,8 @@ export function StudioDialog({
     <button
       type="button"
       className="panic safety"
-      title="立即隐藏画面、停音并中断 BP 与动作"
-      aria-label="急停：立即隐藏画面、停音并中断 BP 与动作"
+      title="立刻隐藏本软件画面、关掉本软件所有声音，并中断 BP 和动作（保计时，不动 OBS）"
+      aria-label="急停：隐藏本软件画面、关掉本软件所有声音并中断 BP 和动作"
       onClick={stop}
     >
       <Square />

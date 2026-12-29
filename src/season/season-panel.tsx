@@ -148,6 +148,8 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
   const matches = ordered(event.matches).map(m => ({
     ...m, teamA: refreshTeam(m.teamA, library), teamB: refreshTeam(m.teamB, library),
   }));
+  const empty = matches.length === 0;
+  const scheduleImport = useRef<HTMLButtonElement>(null);
   const current = matches.find(m => m.id === event.currentId);
   const schedule = schedulePage(event);
   const dates = [...new Set(matches.map(m => m.date))];
@@ -215,7 +217,8 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
     setView('list');
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) {
-        document.querySelector<HTMLElement>('.ss-tabs [aria-selected=true],.ss-schedule button')?.focus({ preventScroll: true });
+        const activeTab = document.querySelector<HTMLElement>('.ss-tabs [aria-selected=true]');
+        (activeTab ?? scheduleImport.current)?.focus({ preventScroll: true });
       }
     });
   };
@@ -287,9 +290,32 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
     return <BpImport {...importProps} match={target} />;
   }
 
+  const matchActions = (
+    <div className="ss-bar ss-match-actions">
+      <button
+        ref={scheduleImport}
+        title="粘贴或导入 CSV / JSON 赛程合并到草稿"
+        className={empty || (selected && selected.id === current?.id) ? 'ss-primary' : undefined}
+        onClick={() => setView('schedule')}
+      >
+        导赛程
+      </button>
+      {empty && (
+        <button title="新建场次（存草稿，在播不变）" onClick={() => add(false)}>
+          + 新场次
+        </button>
+      )}
+      <button title="添加临时场（可不填时间，在播不变）" onClick={() => add(true)}>
+        + 临时场
+      </button>
+      <button title="粘贴 BP 文本，自动匹配场次或建临时场" onClick={() => setView('quick')}>
+        快导 BP
+      </button>
+    </div>
+  );
   return <div className="ss-stack ss-workspace">
     <MatchTabs tabs={tabs} active={selected?.id} current={current?.id} select={openTab}
-      close={closeTab} add={() => add(false)} popOut={popOut} />
+      close={closeTab} add={empty ? undefined : () => add(false)} popOut={popOut} />
     {[session, ...removedTabs].flatMap(saved => Object.entries(saved.paste ?? {}).map(([id, text]) => {
       if (!text.trim()) return null;
       const sameEvent = saved.eventId === event.id;
@@ -309,11 +335,12 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
       <section className="ss-surface ss-stack ss-schedule page-index">
         <div className="ss-bar">
           <h3>赛程</h3>
-          <button className="ss-end ss-subtle" onClick={() => add(true)}>+ 临时场</button>
-          <button className={selected && selected.id === current?.id ? 'ss-primary' : undefined}
-            onClick={() => setView('schedule')}>导赛程</button>
+          <select aria-label="赛事与赛季" value={event.id} onChange={e => onChange({ ...book, activeId: e.target.value })}>
+            {book.events.map(item => <option key={item.id} value={item.id}>{item.name} {item.season}</option>)}
+          </select>
         </div>
-        <div className="ss-filters" data-keep-awake={filteredView}>
+        {!empty && matchActions}
+        {(!empty || filteredView) && <div className="ss-filters" data-keep-awake={filteredView}>
           <div className="ss-segments" role="group" aria-label="赛程筛选">
             {quickFilters.map(([value, label]) => <button key={value} type="button"
               aria-pressed={filter.date === allDates && filter.scope === value}
@@ -328,8 +355,8 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
             title="取消指定日期筛选" onClick={() => changeFilter({ date: allDates, scope: 'all' })}>
             仅看 {filter.date || '日期待定'} · 清除
           </button>}
-        </div>
-        <div className="ss-list">
+        </div>}
+        {!empty && <div className="ss-list">
           {visible.map(item => {
             const status = item.disposition === 'deferred' ? '延期' : item.disposition === 'cancelled' ? '取消' :
               item.status !== 'upcoming' ? statuses[item.status] : item.temporary ? '临时' : '';
@@ -341,13 +368,11 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
             </button>;
           })}
           {!visible.length && <div className="ss-empty">
-            {!matches.length
-              ? <><span>暂无场次，可批量导赛程或直接新建。</span><button onClick={() => setView('schedule')}>导赛程</button></>
-              : todayEmpty
-                ? <><span>今日无比赛</span><button onClick={() => setFilter({ ...emptyFilter, scope: 'all' })}>看全部</button></>
-                : <><span>无匹配场次</span><button onClick={() => setFilter(emptyFilter)}>清筛选</button></>}
+            {todayEmpty
+              ? <><span>今日无比赛</span><button onClick={() => setFilter({ ...emptyFilter, scope: 'all' })}>看全部</button></>
+              : <><span>无匹配场次</span><button onClick={() => setFilter(emptyFilter)}>清筛选</button></>}
           </div>}
-        </div>
+        </div>}
         {pages > 1 && <div className="ss-bar">
           <span>{page + 1} / {pages} 页</span>
           <button className="ss-end" disabled={!page} onClick={() => changeFilter({ page: page - 1 })}>上一页</button>
@@ -375,15 +400,11 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
             </button>}
         </div>}
         <div className="ss-event ss-stack">
-          <select aria-label="赛事与赛季" value={event.id} onChange={e => onChange({ ...book, activeId: e.target.value })}>
-            {book.events.map(item => <option key={item.id} value={item.id}>{item.name} {item.season}</option>)}
-          </select>
           <div className="ss-bar">
             <button onClick={() => setView('settings')}>赛事设置</button>
             <button onClick={() => setView('copy')}>复制配置</button>
             <button onClick={() => setView('new')}>新建赛事</button>
           </div>
-          <button onClick={() => setView('quick')}>快导 BP</button>
         </div>
       </section>
       <div key={selected?.id} id="match-editor" className="page-content" role="tabpanel" aria-labelledby={selected && 'tab-' + selected.id}>
@@ -399,8 +420,10 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
         }} />}
         openBp={() => { setBpTarget(selected); setView('bp'); }} remove={() => remove(selected.id)}
         choose={() => { onChange(chooseCurrent(book, selected.id)); focus(event, selected.id); notify(draftSaveFeedback('已设为本场，预告与中场按正常场次跟随定位', saveState)); }} />
-        : <div className="ss-empty ss-surface"><span>{matches.length ? '从左侧赛程点开场次' : '导赛程，或先建第一场'}</span>
-          <button className="ss-primary" onClick={() => add(false)}>+ 新场次</button></div>}
+        : <div className="ss-empty ss-surface">
+          <span>{empty ? '导赛程，或先建第一场' : '从左侧赛程点开场次'}</span>
+          {empty && matchActions}
+        </div>}
       {selected && selected.id === current?.id && history}
       </div>
     </div>

@@ -206,7 +206,7 @@ export function RemoteSettings({ c }: { c: Control }) {
             <p role="alert">本场资料已修改，手机端仅保留急停。请点击「收回控制权」后重新扫码配对。</p>
           ) : (
             <>
-              <Scope label={state.approved ? '本场范围' : '允许范围'} slot={state.current} />
+              <Scope label={state.approved ? '本场授权范围' : '待授权范围'} slot={state.current} />
               {phone && !phone.approved && (
                 <button
                   className="primary"
@@ -218,7 +218,7 @@ export function RemoteSettings({ c }: { c: Control }) {
               )}
               {state.next && (
                 <>
-                  <Scope label="下一场" slot={state.next} />
+                  <Scope label="下一场授权范围" slot={state.next} />
                   <button
                     disabled={busy || (!state.allowed && !state.next.actions.includes('matchup'))}
                     onClick={() => (state.allowed ? act('withdraw') : act('next', state.next))}

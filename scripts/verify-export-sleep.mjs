@@ -23,7 +23,7 @@ async function hiddenExport(a, mode) {
     await w.evaluate(() => window.director.command('background'))
     await sleep(1900)
     assert(!w.isClosed(), '导出期间不能释放主台')
-    assert(await w.locator('.exports [aria-busy=true]').isVisible())
+    assert(await w.locator('.ticket-now .export-live[aria-busy=true]').isVisible())
     if (mode === 'reopen') assert.equal(await reopenMain(a), w)
   } finally {
     await app.evaluate(({ session }) => session.defaultSession.webRequest.onBeforeRequest(null))

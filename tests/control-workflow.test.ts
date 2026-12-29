@@ -26,7 +26,7 @@ describe('导播操作栏状态', () => {
 
   it('处理中或本地服务断开时禁用直播操作', () => {
     expect(getLiveActionUiState({ connected: true, busy: true, draftSynced: false, liveVisible: false })).toMatchObject({
-      primaryLabel: '正在上屏…',
+      primaryLabel: '正在输出…',
       primaryDisabled: true,
       secondaryDisabled: true,
     });

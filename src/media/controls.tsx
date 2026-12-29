@@ -32,7 +32,7 @@ export function Level({ title, value, change }: {
 }
 
 export function Source({ config, onChange }: MediaPanelProps) {
-  return <label className="cspl-media-field">中场声源
+  return <label className="cspl-media-field" title="仅控制中场画面声源，不影响提示音与 OBS 其他音源">中场声源
     <select value={config.holdingSource} onChange={event => onChange({
       ...config, holdingSource: event.currentTarget.value as typeof config.holdingSource,
     }, 'holdingSource')}>
@@ -56,8 +56,13 @@ export function ChannelVolume({ kind, panel }: { kind: Channel; panel: MediaPane
   return <div className="cspl-media-gain">
     <Level title={names[kind] + '音量'} value={settings.volume}
       change={volume => updateSettings(panel, kind, { volume })} />
-    <button type="button" aria-pressed={settings.muted} aria-label={names[kind] + '静音'}
-      onClick={() => updateSettings(panel, kind, { muted: !settings.muted })}>
+    <button
+      type="button"
+      aria-pressed={settings.muted}
+      aria-label={names[kind] + '静音'}
+      title={settings.muted ? '取消' + names[kind] + '静音' : '仅静音' + names[kind] + '声道'}
+      onClick={() => updateSettings(panel, kind, { muted: !settings.muted })}
+    >
       {settings.muted ? '已静音' : '静音'}
     </button>
   </div>;

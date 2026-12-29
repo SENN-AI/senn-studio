@@ -101,7 +101,7 @@ export function Connection(props: ConnectionProps) {
       await savePassword(value);
       setPassword('');
       if (connected) await execute('obs:disconnect');
-      notify(value ? '密码已保存，请检查连接' : '已清除保存的密码');
+      notify(value ? 'OBS 密码已加密存至本机，请检查连接' : '已清除本机 OBS 密码');
     } catch {
       notify('密码保存失败，请检查本机加密服务');
     } finally {
@@ -125,10 +125,10 @@ export function Connection(props: ConnectionProps) {
       </label>
     </div>
     {!config.enabled && password && <div className="bcast-row">
-      <span>密码尚未保存，仅保留在本窗口。重新启用联动可继续编辑。</span>
+      <span>密码尚未保存，仅保留在本窗口；重开联动并保存后才会加密存到本机，不随草稿备份。</span>
       <button type="button" disabled={saving} onClick={() => setPassword('')}>放弃密码输入</button>
     </div>}
-    {!config.enabled ? <p>默认动作仅在本地执行。开启后可连接本机 OBS WebSocket 5.x。</p> : <>
+    {!config.enabled ? <p>默认仅在本软件内执行（不联动 OBS）。开启后可连本机 OBS WebSocket 5.x。</p> : <>
       <div className="bcast-fields">
         <label>本机地址
           <select value={config.host} disabled={busy || connected} onChange={e =>

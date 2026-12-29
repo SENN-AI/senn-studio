@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { actionLabels } from '../server/broadcast/catalog.mjs'
 import { MediaSession } from '../src/media/session'
 import { createMediaConfig } from '../src/media/model'
 import { OnboardingBar } from '../src/director/OnboardingBar'
-import { ALL_CANCELLED_TODAY_ERROR, migrate, scene, todayScheduleErrors, validateScene, type Snapshot } from '../src/director/model'
+import { ALL_CANCELLED_TODAY_ERROR, matchProfile, migrate, scene, todayScheduleErrors, validateScene, type Snapshot } from '../src/director/model'
 import { emptyMatch } from '../src/season/model'
 import { outputStatus } from '../src/director/output-status'
 import type { Control } from '../src/director/control'
@@ -168,13 +168,20 @@ describe('全软件简体中文用户文案契约', () => {
     expect(editorHtml).toContain('清除已导入的 BP 后才可更换左右队伍')
   })
 
-  it('手机遥控端与桌面端消除旧页面名与生造缩略词', () => {
+  it('手机遥控端与桌面端消除旧页面名与生造缩略词，并统一授权与停音范围文案', () => {
     expect(read('desktop/main.ts')).toContain('回到「赛程」继续核对')
     expect(read('desktop/main.ts')).not.toContain('赛事管理')
-    expect(read('src/remote/Phone.tsx')).toContain('收画面 · 停提示音')
-    expect(read('src/remote/Phone.tsx')).toContain('收画面 · 停播音')
-    expect(read('src/remote/Phone.tsx')).not.toContain('藏包装')
-    expect(read('src/remote/Phone.tsx')).not.toContain('隐藏画面 · 停音')
+    const phoneSource = read('src/remote/Phone.tsx')
+    expect(phoneSource).toContain('隐藏画面 · 停音乐')
+    expect(phoneSource).toContain('隐藏画面 · 全部停音')
+    expect(phoneSource).toContain('电脑已授权')
+    expect(phoneSource).toContain('未授权')
+    expect(phoneSource).not.toContain('藏包装')
+    expect(phoneSource).not.toContain('>隐藏画面 · 停音<')
+    expect(phoneSource).not.toContain('停播音')
+    expect(phoneSource).not.toContain('全停音')
+    expect(phoneSource).not.toContain('电脑已放行')
+    expect(phoneSource).not.toContain('未放行')
     expect(read('src/remote/link.ts')).toContain('核对已失效 · 请重新核对')
     expect(read('src/remote/link.ts')).not.toContain('请重确')
     expect(read('src/remote/link.ts')).not.toContain('已重核')
@@ -182,12 +189,35 @@ describe('全软件简体中文用户文案契约', () => {
 
   it('急停、进游戏、异步草稿应用与取消场次预告页提示不作超出实际行为的承诺', () => {
     const controlSource = read('src/director/control.ts')
-    expect(controlSource).toContain("if (action === 'emergency') notify('已发送急停指令，请立即在 OBS 核对画面与声音')")
+    expect(controlSource).toContain(
+      "if (action === 'emergency') notify('已急停（本软件画面已隐藏、声音已停），请立刻看 OBS 确认画面和声音')",
+    )
     expect(controlSource).not.toContain('画面已隐藏、声音已停止')
+    expect(controlSource).toContain('同步并隐藏当前画面？')
+    expect(controlSource).toContain('后台同步（保持隐藏）？')
+    expect(controlSource).toContain('输出前确认')
+    expect(controlSource).toContain('同步并隐藏')
+    expect(controlSource).toContain('继续后台同步')
+    expect(controlSource).toContain('仍然输出')
+    expect(controlSource).not.toContain('预载预览')
+    expect(controlSource).not.toContain('仍预载不上屏')
 
     const liveDeskSource = read('src/director/LiveDesk.tsx')
-    expect(liveDeskSource).toContain('默认隐藏本软件画面并停提示音、中场与 BP 音乐（不切 OBS 场景）')
+    expect(liveDeskSource).toContain(
+      '隐藏本软件画面，停掉提示音、中场和 BP 音乐（不切 OBS，不动游戏声和麦）',
+    )
+    expect(liveDeskSource).toContain("onair.visible ? '同步并隐藏' : '后台同步'")
+    expect(liveDeskSource).toContain("aired ? '已输出' : '输出 · ' + sceneName")
+    expect(liveDeskSource).not.toContain('更新不上屏')
+    expect(liveDeskSource).not.toContain('预载不上屏')
+    expect(liveDeskSource).not.toContain('预载预览')
+    expect(liveDeskSource).not.toContain('停软件全音')
     expect(liveDeskSource).not.toContain('切回游戏画面')
+    expect(liveDeskSource).toContain('软件静音')
+    expect(liveDeskSource).toContain('取消软件静音')
+    expect(liveDeskSource).toContain('本软件已静音')
+    expect(liveDeskSource).not.toContain('全静音')
+    expect(liveDeskSource).toContain("air.revision === 0 ? '未输出'")
 
     const actionsSource = read('src/broadcast/actions.tsx')
     expect(actionsSource).toContain('应用步骤')
@@ -686,5 +716,132 @@ describe('全软件简体中文用户文案契约', () => {
     expect(remoteDoc).toContain('收回控制权')
     expect(remoteDoc).toContain('取消下场授权')
     expect(remoteDoc).not.toContain('撤下场权')
+  })
+
+  it('事项 243：区分草稿与本机设置、输出与输出回执、软件静音与停音范围', () => {
+    const entrySource = read('src/director/entry.tsx')
+    expect(entrySource).toContain("m?.connected ? '输出页已接入' : '未连输出页'")
+    expect(entrySource).not.toContain(": '接入 OBS'")
+    expect(entrySource).toContain('快捷键等本机设置在「设置」里单独保存')
+
+    const panelsSource = read('src/director/Panels.tsx')
+    expect(panelsSource).toContain('应用到草稿')
+    expect(panelsSource).toContain('改的是当前赛事草稿（自动保存），点「输出」后才在 OBS 生效。')
+
+    const settingsSource = read('src/director/Settings.tsx')
+    expect(settingsSource).toContain('赛事包装（当前草稿 · Logo / 配色 / 背景）')
+    expect(settingsSource).toContain('直接切画排序（草稿自动保存）')
+    expect(settingsSource).toContain('快捷键与外部控制（本机设置，需手动保存）')
+    expect(settingsSource).toContain('普通浏览器预览也会回执；开播前请在 OBS 核对实际画面与录制音轨。')
+
+    const connectionSource = read('src/broadcast/connection.tsx')
+    expect(connectionSource).toContain('OBS 密码已加密存至本机，请检查连接')
+    expect(connectionSource).toContain(
+      '密码尚未保存，仅保留在本窗口；重开联动并保存后才会加密存到本机，不随草稿备份。',
+    )
+    expect(connectionSource).not.toContain('仅保留在本窗口（本机加密存储')
+    expect(connectionSource).toContain('默认仅在本软件内执行（不联动 OBS）。开启后可连本机 OBS WebSocket 5.x。')
+
+    const mixerSource = read('src/media/Mixer.tsx')
+    expect(mixerSource).toContain('软件静音')
+    expect(mixerSource).toContain('取消软件静音')
+    expect(mixerSource).toContain('本软件已静音')
+    expect(mixerSource).not.toContain('全静音')
+    expect(mixerSource).not.toContain('停软件全音')
+    expect(read('src/media/MediaPanel.tsx')).toContain('本软件已静音')
+    expect(read('src/media/MediaPanel.tsx')).not.toContain('已全静音')
+
+    const s = makeSnapshot(true)
+    const pendingReceiptHtml = renderToStaticMarkup(
+      createElement(OnboardingBar, {
+        s,
+        c: stubControl({
+          monitor: { ...stubControl().monitor!, connected: 0, live: s.live, receipt: null },
+        }),
+        onAddMatch() {},
+        onImportSchedule() {},
+      }),
+    )
+    expect(pendingReceiptHtml).toContain('试一次输出')
+    expect(pendingReceiptHtml).toContain('已触发输出，等待输出页回执并核对 OBS')
+
+    const confirmedReceiptHtml = renderToStaticMarkup(
+      createElement(OnboardingBar, {
+        s: makeSnapshot(false),
+        c: stubControl({
+          monitor: {
+            ...stubControl().monitor!,
+            connected: 1,
+            signal: 3,
+            live: s.live,
+            receipt: { revision: s.live.revision, signal: 3, at: Date.now(), delay: 12, fps: 60, error: '' },
+          },
+        }),
+        onAddMatch() {},
+        onImportSchedule() {},
+      }),
+    )
+    expect(confirmedReceiptHtml).toContain('已确认输出，请在 OBS 核对画面和音轨')
+  })
+
+  it('事项 243 复修：恢复比赛、暂停和胜局悬停提示随实际编排切换，不误承诺默认播曲或切场行为', async () => {
+    vi.stubGlobal('window', globalThis)
+    try {
+      const { Mini } = await import('../src/director/LiveDesk')
+      const base = makeSnapshot(true)
+      const profile = matchProfile(base.studio)
+      profile.media.playlists.pause = [{ id: 'p1', name: 'Pause', url: '/assets/p.wav' }]
+      profile.media.playlists.victory = [{ id: 'v1', name: 'Victory', url: '/assets/v.wav' }]
+
+      const defaultIdleHtml = renderToStaticMarkup(createElement(Mini, { s: base, c: stubControl() }))
+      expect(defaultIdleHtml).toContain('title="播暂停曲（走 OBS 音频，背景压低到 20%）"')
+      expect(defaultIdleHtml).toContain('title="播胜局曲（走 OBS 音频，背景压低到 20%）"')
+
+      const pausedControl = stubControl({
+        monitor: {
+          ...stubControl().monitor!,
+          media: {
+            muted: false,
+            cold: false,
+            ducked: true,
+            inBreak: false,
+            channels: { pause: { id: 'p1', name: 'Pause', state: 'playing', position: 1, duration: 10, gain: 100 } },
+            warning: '',
+            warningId: 0,
+          },
+        },
+      })
+      const defaultPausedHtml = renderToStaticMarkup(createElement(Mini, { s: base, c: pausedControl }))
+      expect(defaultPausedHtml).toContain(
+        'title="停掉提示音、中场和 BP 音乐，当前画面不变（不切 OBS 场景）"',
+      )
+
+      // 暂停重排为 OBS 切场（无播曲）、胜局重排为本地切今日赛程（无播曲）、恢复比赛重排为 OBS 切场（无停音）
+      profile.actions = [
+        { id: 'pause', label: '暂停', steps: [{ kind: 'scene', scene: '暂停场景', delayMs: 0 }] },
+        { id: 'victory', label: '胜利', steps: [{ kind: 'local', action: 'today', delayMs: 0 }] },
+        { id: 'resume', label: '恢复比赛', steps: [{ kind: 'scene', scene: '游戏画面', delayMs: 0 }] },
+      ]
+      const remappedIdleHtml = renderToStaticMarkup(createElement(Mini, { s: base, c: stubControl() }))
+      expect(remappedIdleHtml).toContain('title="暂停动作已自定义（可能切场或不再播曲），点后会先核对步骤"')
+      expect(remappedIdleHtml).toContain('title="胜局动作已自定义（可能切场或不再播曲），点后会先核对步骤"')
+      expect(remappedIdleHtml).not.toContain('走 OBS 音频')
+
+      const remappedPausedHtml = renderToStaticMarkup(createElement(Mini, { s: base, c: pausedControl }))
+      expect(remappedPausedHtml).toContain(
+        'title="恢复比赛已自定义（可能切场或改了停音），点后会先核对步骤"',
+      )
+      expect(remappedPausedHtml).not.toContain('当前画面不变（不切 OBS 场景）')
+
+      // 仅加延时（仍指向 pause）也属于重新编排，点击后会弹出步骤确认框
+      profile.actions = [
+        { id: 'pause', label: '暂停', steps: [{ kind: 'local', action: 'pause', delayMs: 500 }] },
+      ]
+      const delayedPauseHtml = renderToStaticMarkup(createElement(Mini, { s: base, c: stubControl() }))
+      expect(delayedPauseHtml).toContain('title="暂停动作已自定义（可能切场或不再播曲），点后会先核对步骤"')
+      expect(delayedPauseHtml).not.toContain('播暂停曲（走 OBS 音频')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

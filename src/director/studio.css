@@ -151,6 +151,7 @@ body { background: #0b0d10; }
   background: var(--pressed);
   border-color: var(--accent);
 }
+.top .connection-status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sub); }
 .status-dot { width: 7px; height: 7px; background: #858585; border-radius: 50%; }
 .status-dot.ok { background: var(--ok); }
 
@@ -214,8 +215,9 @@ body { background: #0b0d10; }
   container: sheet / inline-size;
   display: grid;
   grid-template-rows: clamp(86px, 15.2cqh, 151px) clamp(46px, 6.9cqh, 66px) minmax(0, 1fr)
-    clamp(40px, 6.4cqh, 60px) clamp(60px, 10.6cqh, 104px);
+    clamp(40px, 6.4cqh, 60px) var(--cuts-height, clamp(60px, 10.6cqh, 104px));
 }
+.ticket-sheet:not(:has(.pinned)) { --cuts-height: 0px; }
 .ticket-head {
   display: flex;
   flex-direction: column;
@@ -233,6 +235,7 @@ body { background: #0b0d10; }
   white-space: nowrap;
 }
 .desk-pickers > select { padding: 4px 7px; max-width: 26%; min-height: 30px; font-size: 13px; text-overflow: ellipsis; }
+.desk-pickers .prepare-next { min-height: 30px; padding: 4px 9px; gap: 5px; flex: none; font-size: 13px; white-space: nowrap; }
 .desk-pickers > :is(time, strong, .ticket-format) { flex: none; }
 .desk-pickers > :is(time, strong, .ticket-format, .ticket-stage) {
   display: flex;
@@ -248,21 +251,22 @@ body { background: #0b0d10; }
 }
 .match-strip { min-width: 0; gap: 10px; }
 .match-strip h1 { margin: 0 8px 0 0; min-width: 0; gap: .27em; }
-.match-strip button, .desk-setup button { min-height: 30px; flex: none; padding: 4px 11px; white-space: nowrap; }
+.match-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.match-strip button { min-height: 30px; flex: none; padding: 4px 11px; white-space: nowrap; }
 .scene-line { display: flex; align-items: center; gap: clamp(6px, 1vw, 16px); min-width: 0; white-space: nowrap; }
 .choose { display: flex; gap: 4px; min-width: 0; flex: 1; }
 .choose button, .scene-line > button { min-height: 34px; padding: 4px 9px; }
 .choose button { flex: 1; max-width: 85px; min-width: 0; padding-inline: 2px; }
 .scene-line > button { margin-left: auto; flex: none; }
-.ticket-info, .ticket-now, .ticket-pending, .frame-label, .ticket-now > strong, .desk-setup {
+.ticket-info, .ticket-now, .ticket-pending, .frame-label, .ticket-now > strong {
   display: flex;
   align-items: center;
   min-width: 0;
   gap: 8px;
   white-space: nowrap;
 }
-.ticket-info { gap: 2px; margin-right: -7px; }
-.ticket-info .exports { gap: 1px; flex: none; flex-wrap: nowrap; }
+.ticket-info { gap: 4px; margin-right: -7px; }
+.ticket-info .exports, .live-tools { display: flex; align-items: center; gap: 2px; flex: none; flex-wrap: nowrap; }
 .ticket-info > :first-child, .ticket-now > :first-child { flex: 1; }
 .ticket-info label { display: flex; align-items: center; min-width: 0; gap: 10px; padding-right: 12px; }
 .ticket-info input { padding: 4px 8px; flex: 1; }
@@ -273,9 +277,8 @@ body { background: #0b0d10; }
   flex: none;
   white-space: nowrap;
 }
-.ticket-info button[aria-label="放大预览"] { margin-left: 7px; }
 .ticket-info .frame-label { padding-right: 8px; overflow: hidden; }
-.frame-label .output-detail, .ticket-now .output-detail, .ticket-pending > span:not(.fixture-target), .desk-setup > span {
+.frame-label .output-detail, .ticket-now .output-detail, .ticket-pending > span:not(.fixture-target) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -297,7 +300,6 @@ body { background: #0b0d10; }
 .pinned .more-cuts { flex: 0 0 34px; }
 .cut-label { overflow: hidden; text-overflow: ellipsis; }
 .pin-status { padding-left: 6px; }
-.desk-setup > span { margin-right: auto; }
 /* The native picker still owns keyboard navigation, type-ahead and the full option list. */
 .desk-chooser { position: relative; flex: none; }
 .desk-chooser > span { display: flex; align-items: center; gap: 7px; padding: 4px 10px; min-height: 30px; }
@@ -402,7 +404,8 @@ body { background: #0b0d10; }
 .ticket-pgm .screen, .ticket-inspect .screen { width: 100%; aspect-ratio: 16 / 9; }
 .off-monitor { display: flex; gap: 9px; align-items: center; justify-content: center; aspect-ratio: 16 / 9; }
 .ticket-now { min-height: clamp(36px, 6.55cqh, 66px); }
-.ticket-now button { margin-right: -7px; }
+.ticket-now:empty { display: none; }
+.ticket-now .live-tools { margin-right: -7px; }
 .ticket-stub .issue { margin: 0 0 6px; min-height: 30px; padding: 5px 8px; }
 .publish { flex: none; padding-block: clamp(9px, 1.95cqh, 21px) clamp(6px, 1.5cqh, 17px); }
 .ticket-pending { min-height: 20px; gap: 11px; margin-bottom: clamp(6px, 1.45cqh, 17px); }
@@ -471,14 +474,6 @@ body { background: #0b0d10; }
 .desk-dialog:has(.desk-edit) { width: min(896px, 100%); }
 .desk-dialog:has(.cspl-media-mixer) { width: min(1070px, 100%); }
 .desk-dialog .cspl-media-mixer { padding: 0; }
-.ticket-order { display: grid; gap: 4px; margin-bottom: 16px; }
-.ticket-order button {
-  display: grid;
-  grid-template-columns: 100px minmax(0, 1fr) 82px 18px;
-  text-align: left;
-  padding: 12px;
-}
-.ticket-order + footer { justify-content: flex-end; }
 .more-pins { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .desk-dialog:has(.ticket-inspect) {
   /* Reserve the header, monitor captions and action row even at maximum magnification. */
@@ -667,6 +662,10 @@ body { background: #0b0d10; }
 @media (max-height: 540px) {
   .workspace { --page-head: 62px; --page-space: 12px; }
   .workspace .ss-workspace { gap: 5px; }
+  .workspace .ss-schedule { gap: 5px; padding-block: 7px; }
+  .workspace .ss-schedule .ss-list { gap: 3px; }
+  .workspace .ss-schedule .ss-list > button > span { gap: 0; }
+  .workspace .ss-schedule .ss-list > button small { line-height: 1.25; }
 }
 @media (max-width: 860px) {
   .workspace > .ticket-page {
@@ -1023,7 +1022,7 @@ body { background: #0b0d10; }
 }
 @media (max-width: 860px) {
   .top nav { gap: 0; }
-  .top .utilities button:first-child { font-size: 0; }
+  .top .utilities .connection-status { font-size: 0; gap: 0; }
   .transport { gap: 6px; }
   .transport .save-label, .transport .air-info small { display: none; }
   .transport .rescue { margin-left: auto; }
@@ -1075,7 +1074,7 @@ body { background: #0b0d10; }
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .top .utilities button:first-child .status-dot { width: 10px; height: 10px; }
+  .top .utilities .connection-status .status-dot { width: 10px; height: 10px; }
 }
 @media (max-width: 680px) {
   .director:not(.mini) { --pad: 10px; }
@@ -1228,13 +1227,12 @@ body { background: #0b0d10; }
 }
 
 @container sheet (max-width: 840px) {
-  .ticket-info .exports button span { display: none; }
   .pinned > strong { margin-right: 0; }
   .pinned button { gap: 4px; }
   .pinned button:not(.more-cuts) { flex-basis: auto; }
 }
 @container sheet (max-width: 710px) {
-  .ticket-info button span, .pinned button:is([data-live=true], [data-preview=true]) svg { display: none; }
+  .pinned button:is([data-live=true], [data-preview-managed=true]) svg { display: none; }
   .scene-line, .match-strip, .pinned { gap: 5px; }
   .pinned > strong, .desk-pickers > .ticket-stage { display: none; }
   .match-strip h1 { margin-right: 3px; }
@@ -1242,28 +1240,34 @@ body { background: #0b0d10; }
   .choose { gap: 2px; }
 }
 @container sheet (max-width: 560px) {
-  .pinned button svg, .scene-line > strong, .scene-line > button svg, .match-strip button svg { display: none; }
-  .scene-line > button, .match-strip button, .desk-setup button { padding-inline: 5px; }
+  .pinned button svg, .scene-line > strong, .match-strip button svg, .desk-pickers .prepare-next svg { display: none; }
+  .scene-line > button, .match-strip button, .desk-pickers .prepare-next { padding-inline: 7px; }
+  .scene-line .zoom-preview span { display: none; }
   .desk-pickers, .match-strip, .pinned, .scene-line { font-size: 13px; }
-  .ticket-info button { padding-inline: 5px; }
-  .ticket-info button[aria-label="放大预览"] { margin-left: 0; }
+  .ticket-info button { padding-inline: 6px; }
   .desk-pickers > .desk-event { flex: 1; }
   .desk-pickers > select { min-width: 0; flex: 1; }
-  .desk-pickers { gap: 7px; }
-  .desk-pickers > :is(time, strong, .ticket-format)::before { margin-right: 7px; }
+  .desk-pickers { gap: 6px; }
+  .desk-pickers > :is(time, strong, .ticket-format)::before { margin-right: 6px; }
 }
 @container sheet (max-width: 455px) {
   .desk-chooser > span { padding-inline: 5px; gap: 3px; }
-  .desk-pickers .ticket-format, .ticket-info .fixture-heading { display: none; }
+  .desk-pickers .ticket-format, .ticket-info .fixture-heading, .ticket-info button span { display: none; }
   .frame-label { gap: 4px; }
-  .ticket-info, .match-strip button, .scene-line, .pinned, .desk-setup { font-size: 12px; }
+  .ticket-info, .match-strip button, .scene-line, .pinned, .desk-pickers .prepare-next { font-size: 12px; }
   .ticket-info button { padding-inline: 4px; }
   .scene-line .choose { gap: 0; }
   .pinned .pin-status { padding-left: 3px; font-size: 11px; }
   .pinned button { padding-inline: 1px; }
 }
 @container stub (max-width: 345px) {
-  .ticket-now:has(.fixture-target) button span { display: none; }
+  .ticket-now:has(.fixture-target) .live-tools button span { display: none; }
+}
+@container stub (max-width: 315px) {
+  .ticket-now .live-tools:has(> button + button) button span { display: none; }
+}
+@container stub (max-width: 280px) {
+  .ticket-now .live-tools button span { display: none; }
 }
 @container stub (max-width: 300px) {
   .ticket-air { gap: 5px; }
@@ -1282,7 +1286,7 @@ body { background: #0b0d10; }
   .desk-content > small { margin-top: 4px; }
 }
 @container slip (max-height: 510px) {
-  .ticket-sheet { grid-template-rows: 74px 40px minmax(0, 1fr) 36px 48px; }
+  .ticket-sheet { grid-template-rows: 74px 40px minmax(0, 1fr) 36px var(--cuts-height, 48px); }
   .scene-line button { min-height: 30px; }
   .pinned button { min-height: 34px; }
   .ticket-info input { padding-block: 2px; }
@@ -1299,13 +1303,12 @@ body { background: #0b0d10; }
   .ticket-pending { font-size: 13px; }
 }
 @container slip (max-height: 385px) {
-  .ticket-sheet { grid-template-rows: 64px 34px minmax(0, 1fr) 32px 39px; }
+  .ticket-sheet { grid-template-rows: 64px 34px minmax(0, 1fr) 32px var(--cuts-height, 39px); }
   .ticket-head { gap: 1px; }
-  .desk-chooser > span, .desk-pickers > select, .match-strip button, .scene-line button { min-height: 26px; padding-block: 2px; }
+  .desk-chooser > span, .desk-pickers > select, .desk-pickers .prepare-next, .match-strip button, .scene-line button { min-height: 26px; padding-block: 2px; }
   .pinned button { min-height: 29px; padding-block: 3px; }
   .ticket-stub .air-info:has(.ticket-pgm) { grid-template-columns: minmax(0, 1fr); }
   .ticket-stub .ticket-pgm { display: none; }
-  .ticket-now:has(> span:only-child) { display: none; }
   .ticket-stub .ticket-now { min-height: 25px; }
   .ticket-air, .ticket-now button { min-height: 28px; }
   .ticket-deck { gap: 4px; padding-top: 4px; }
@@ -1353,7 +1356,7 @@ body { background: #0b0d10; }
   .director.ticket .top { grid-template-columns: auto minmax(0, 1fr) auto; height: auto; }
   .director.ticket .live-grid { height: auto; }
   .ticket-body { display: flex; flex-direction: column; flex: none; container-type: normal; }
-  .ticket-sheet { grid-template-rows: 80px 42px auto 40px 52px; }
+  .ticket-sheet { grid-template-rows: 80px 42px auto 40px var(--cuts-height, 52px); }
   .ticket-sheet .screens { aspect-ratio: 16 / 9; }
   .ticket-stub { height: 600px; }
   .ticket .ticket-stub .air-info { display: grid; }

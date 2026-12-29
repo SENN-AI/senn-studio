@@ -8,7 +8,7 @@ type Feedback = Pick<Monitor, 'connected' | 'signal' | 'receipt'>
 export function outputStatus(online: boolean, live: Output, feedback?: Feedback, now = Date.now()) {
   const hasProgram = live.revision > 0
   const showing = online && hasProgram && live.visible
-  const title = !online ? '最后状态' : !hasProgram ? '未上屏' : showing ? '在播' : '已隐藏'
+  const title = !online ? '最后状态' : !hasProgram ? '未输出' : showing ? '在播' : '已隐藏'
   const ack = feedback?.receipt
   const current = ack && ack.signal === feedback.signal && ack.revision === live.revision && now - ack.at < 5000
   const receipt = !online ? undefined : !feedback?.connected ? '未连输出页'

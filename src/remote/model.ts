@@ -176,28 +176,24 @@ export function describeRemoteScreen({
       : scene === 'game'
         ? '比赛中'
         : scene === 'matchup' && fixture
-          ? pair(fixture)
+          ? '本场对阵'
           : scene === 'bp'
             ? '地图 BP'
             : scene === 'old'
               ? '此前版本'
               : scene === 'break'
                 ? '中场计时'
-                : '电脑画面'
+                : '电脑端画面'
   const sub =
     scene === 'emergency'
       ? '输出页已确认 · 手动选择画面恢复'
       : scene === 'game'
         ? '输出页已确认隐藏本软件画面'
-        : scene === 'matchup'
-          ? '本场对阵'
-          : scene === 'bp' && fixture
-            ? pair(fixture)
-            : scene === 'old'
-              ? '与放行内容不同 · 选画面更新'
-              : scene === 'break'
-                ? ''
-                : '请在电脑核对'
+        : scene === 'old'
+          ? '和授权内容不一致 · 点下方画面更新'
+          : scene === 'break' || (fixture && (scene === 'matchup' || scene === 'bp'))
+            ? ''
+            : '电脑正播其他画面 · 请在电脑核对'
   return {
     status: 'confirmed',
     key: scene,

@@ -91,7 +91,15 @@ export function MatchEditor({ match, event, library, save, choose, openBp, bpEnt
         <span>{match.teamA.name || '待定'}</span> <em>vs</em> <span>{match.teamB.name || '待定'}</span>
       </h2>
       {current && <span className="ss-current">本场</span>}
-      {!current && <button className="ss-end ss-primary" onClick={choose}>设为本场</button>}
+      {!current && (
+        <button
+          className="ss-end ss-primary"
+          title="仅切准备区本场，在播不变"
+          onClick={choose}
+        >
+          设为本场
+        </button>
+      )}
     </div>}
     <div className="ss-fields ss-basics">
       <label>日期<input type="date" value={match.date} onChange={e => patch({ date: e.target.value })} /></label>
@@ -140,7 +148,15 @@ export function MatchEditor({ match, event, library, save, choose, openBp, bpEnt
       <button onClick={confirm === 'remove' ? remove : clearBp}>{confirm === 'remove' ? '删除场次' : '清除 BP'}</button>
     </div> : <div className="ss-bar">
       <label className="ss-check"><input type="checkbox" checked={!!match.temporary} onChange={e => patch({ temporary: e.target.checked })} />临时场</label>
-      {remove && <button className="ss-end ss-subtle" onClick={() => setConfirm('remove')}>删场次</button>}
+      {remove && (
+        <button
+          className="ss-end ss-subtle"
+          title="删除本场赛程与 BP（在播不变，可撤销）"
+          onClick={() => setConfirm('remove')}
+        >
+          删场次
+        </button>
+      )}
     </div>}
   </section>;
 }

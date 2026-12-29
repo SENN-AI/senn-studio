@@ -20,7 +20,7 @@ function normalizeRepoPath(value) {
  */
 
 /**
- * 契约 1：私有资料与密钥不得进入 Git。
+ * 契约 1：私有资料、密钥与本机打包产物不得进入 Git。
  * @param {string[]} trackedFiles
  * @returns {AuditResult}
  */
@@ -28,6 +28,10 @@ export function auditPrivateTrackedFiles(trackedFiles) {
   const errors = []
   for (const raw of trackedFiles) {
     const file = normalizeRepoPath(String(raw)).replace(/^\.\//, '')
+    if (/^releases\//i.test(file) && file !== 'releases/README.md') {
+      errors.push(`禁止追踪 ${file}，请将产物留在本机，Git 中仅保留 releases/README.md。`)
+      continue
+    }
     const reason = matchPrivateReason(file)
     if (!reason) continue
     errors.push(
@@ -284,7 +288,7 @@ function main() {
 
   const checks = [
     {
-      name: '契约 1：私有资料与密钥不入 Git',
+      name: '契约 1：私有资料、密钥与本机打包产物不入 Git',
       result: auditPrivateTrackedFiles(trackedFiles),
     },
     {

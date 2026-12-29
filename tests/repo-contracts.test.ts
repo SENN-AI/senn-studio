@@ -18,12 +18,23 @@ describe('契约 1：私有资料与密钥不入 Git', () => {
     const files = [
       'profile/machine.json', 'profile/remote-identity.json', 'run/evidence.jsonl', 'run/release-evidence.json',
       'run/nsis-evidence.json', 'recordings/match.webm', 'local/game.mp4', 'local/game.mkv', 'remote/key.pem', 'local/tls.key',
-      'local/client.p12', 'local/client.pfx',
+      'local/client.p12', 'local/client.pfx', 'releases/windows/setup.exe', 'releases/windows/win-unpacked/resources/app.asar',
     ]
     const ignored = execFileSync('git', ['check-ignore', '--no-index', '-z', '--stdin'], {
-      input: [...files, 'tests/fixtures/holding.webm', '.env.example'].join('\0') + '\0', encoding: 'utf8',
+      input: [...files, 'tests/fixtures/holding.webm', '.env.example', 'releases/README.md'].join('\0') + '\0', encoding: 'utf8',
     })
     expect(ignored.split('\0').filter(Boolean)).toEqual(files)
+  })
+
+  it('即使强制加入 Git，releases 也只允许根目录的 README.md', () => {
+    const result = auditPrivateTrackedFiles([
+      'releases/README.md', 'releases/windows/setup.exe', 'releases\\windows\\win-unpacked\\resources\\app.asar',
+      'releases/windows/README.md',
+    ])
+    expect(result.ok).toBe(false)
+    expect(result.errors).toHaveLength(3)
+    for (const file of ['windows/setup.exe', 'windows/win-unpacked/resources/app.asar', 'windows/README.md'])
+      expect(result.errors.some(error => error.includes('releases/' + file))).toBe(true)
   })
 
   it.each([

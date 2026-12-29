@@ -145,45 +145,45 @@ function Phone() {
   return (
     <>
       {header}
-      <section className="fixture">
-        <div>
-          <h1>
-            {f ? (
-              <>
-                {f.a} <em>VS</em> {f.b}
-              </>
-            ) : (
-              '本场授权已失效'
-            )}
-          </h1>
-          {f && <small>{detail(f)}</small>}
-        </div>
-        {s.next && !locked && !lost && !checking && (
-          <button disabled={!ready} onClick={() => send('inspect')}>
-            下一场 ›
-          </button>
-        )}
-      </section>
       {checking && s.next && f ? (
         <section className="sheet">
-          <h2>核对下一场</h2>
+          <h1>核对下一场</h1>
           <div>
             <small>当前场次 · {detail(f)}</small>
             {pair(f)}
           </div>
           <div>
-            <small>电脑已放行 · {detail(s.next)}</small>
+            <small>电脑已授权 · {detail(s.next)}</small>
             {pair(s.next)}
           </div>
-          <p>立即切到下场对阵并停提示音，计时不变。</p>
+          <p>立刻切到下场对阵并停提示音，计时和电脑编辑区不变。</p>
           <button className="accept" onClick={() => send('next')}>
             播下场对阵
           </button>
           <button onClick={() => send('cancel')}>留在本场</button>
         </section>
       ) : (
-        <section className="deck">
-          <div className="display">
+        <>
+          <section className="fixture">
+            <div>
+              <h1>
+                {f ? (
+                  <>
+                    {f.a} <em>VS</em> {f.b}
+                  </>
+                ) : (
+                  '本场授权已失效'
+                )}
+              </h1>
+              {f && <small>{detail(f)}</small>}
+            </div>
+            {s.next && !locked && !lost && (
+              <button disabled={!ready} onClick={() => send('inspect')}>
+                下一场 ›
+              </button>
+            )}
+          </section>
+          <section className="deck">
             <section className="screen">
               <div>
                 输出回执 <span>{screen.badge}</span>
@@ -198,7 +198,7 @@ function Phone() {
                   <>
                     <div>
                       <strong>{fmt}</strong>
-                      <p>中场计时 · {phase}</p>
+                      <p>中场计时{!infinite && ' · ' + phase}</p>
                     </div>
                     <Dial ratio={Math.min(1, seconds / Math.max(1, clock.configuredSeconds))} />
                   </>
@@ -206,13 +206,40 @@ function Phone() {
                   <>
                     <div>
                       <b>{screen.caption}</b>
-                      <p>{screen.sub}</p>
+                      {screen.sub && <p>{screen.sub}</p>}
                     </div>
                     <Symbol size={42} />
                   </>
                 )}
               </article>
             </section>
+            <div className="keys">
+              {(Object.keys(scenes) as (keyof typeof scenes)[]).map((k) => {
+                const Icon = scenes[k]
+                const allowed = k === 'game' || s.actions.includes(k)
+                return (
+                  <button
+                    key={k}
+                    aria-pressed={!lost && scene === k}
+                    disabled={!ready || !allowed || (scene === k && !(k === 'game' && playing))}
+                    title={
+                      k === 'game'
+                        ? '隐藏本软件画面，停掉提示音、中场和 BP 音乐（不切 OBS）'
+                        : !allowed
+                          ? '本场未授权此画面'
+                          : undefined
+                    }
+                    onClick={() => send(k)}
+                  >
+                    <Icon />
+                    <span>
+                      {titles[k]}
+                      {k === 'game' ? <small>隐藏画面 · 停音乐</small> : !allowed && <small>未授权</small>}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
             <div className="timer">
               {lost ? (
                 '恢复后只同步当前状态'
@@ -245,79 +272,59 @@ function Phone() {
                 </>
               )}
             </div>
-          </div>
-          <div className="controls">
-            <div className="keys">
-              {(Object.keys(scenes) as (keyof typeof scenes)[]).map((k) => {
-                const Icon = scenes[k]
-                const allowed = k === 'game' || s.actions.includes(k)
-                return (
-                  <button
-                    key={k}
-                    aria-pressed={!lost && scene === k}
-                    disabled={!ready || !allowed || (scene === k && !(k === 'game' && playing))}
-                    onClick={() => send(k)}
-                  >
-                    <Icon />
-                    <span>
-                      {titles[k]}
-                      {k === 'game' ? <small>收画面 · 停提示音</small> : !allowed && <small>未放行</small>}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-            <label>
-              提示音量
-              <input
-                aria-label="提示音量"
-                type="range"
-                min={0}
-                max={100}
-                disabled={!ready || stopped}
-                value={lost ? 0 : (volume ?? 0)}
-                onInput={(e) => setSlider(+e.currentTarget.value)}
-                onPointerCancel={() => setSlider(undefined)}
-                onPointerUp={(e) => {
-                  setSlider(undefined)
-                  send('volume', +e.currentTarget.value)
-                }}
-                onKeyUp={(e) => {
-                  if (slider !== undefined) {
+            <div className="audio">
+              <label title="仅调暂停/胜局曲音量，不写入草稿">
+                提示音量
+                <input
+                  aria-label="提示音量"
+                  type="range"
+                  min={0}
+                  max={100}
+                  disabled={!ready || stopped}
+                  value={lost ? 0 : (volume ?? 0)}
+                  onInput={(e) => setSlider(+e.currentTarget.value)}
+                  onPointerCancel={() => setSlider(undefined)}
+                  onPointerUp={(e) => {
                     setSlider(undefined)
                     send('volume', +e.currentTarget.value)
-                  }
-                }}
-              />
-              <output>
-                {lost || volume === undefined
-                  ? '—'
-                  : slider === undefined && s.levels
-                    ? '暂停 ' + s.levels[0] + '% / 胜局 ' + s.levels[1] + '%'
-                    : volume + '%'}
-              </output>
-            </label>
-            <div className="keys cues">
-              {(Object.keys(tracks) as (keyof typeof tracks)[]).map((k) => {
-                const active = !lost && playing === k
-                const Icon = active ? Square : tracks[k]
-                return (
-                  <button
-                    key={k}
-                    aria-pressed={active}
-                    disabled={!ready || stopped || !s.cues.includes(k)}
-                    onClick={() => send(active ? 'stop:' + k : k)}
-                  >
-                    <Icon />
-                    {active ? '停' : '播'}
-                    {titles[k]}
-                    {active && s.muted ? ' · 静音' : ''}
-                  </button>
-                )
-              })}
+                  }}
+                  onKeyUp={(e) => {
+                    if (slider !== undefined) {
+                      setSlider(undefined)
+                      send('volume', +e.currentTarget.value)
+                    }
+                  }}
+                />
+                <output>
+                  {lost || volume === undefined
+                    ? '—'
+                    : slider === undefined && s.levels
+                      ? '暂停 ' + s.levels[0] + '% / 胜局 ' + s.levels[1] + '%'
+                      : volume + '%'}
+                </output>
+              </label>
+              <div className="keys cues">
+                {(Object.keys(tracks) as (keyof typeof tracks)[]).map((k) => {
+                  const active = !lost && playing === k
+                  const Icon = active ? Square : tracks[k]
+                  return (
+                    <button
+                      key={k}
+                      aria-pressed={active}
+                      disabled={!ready || stopped || !s.cues.includes(k)}
+                      onClick={() => send(active ? 'stop:' + k : k)}
+                    >
+                      <Icon />
+                      {active ? '停' : '播'}
+                      {titles[k]}
+                      {active && s.muted ? ' · 静音' : ''}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </>
       )}
       <footer>
         <p role="status" data-alert={!!(lost || locked || (!busy && notice.startsWith('操作已取消')))}>
@@ -325,12 +332,12 @@ function Phone() {
         </p>
         <button
           disabled={!online || panic}
-          title="立即隐藏画面、停音并中断 BP 与动作"
+          title="立刻隐藏本软件画面、关掉本软件所有声音，并中断 BP 和动作（保计时，不动 OBS）"
           onClick={() => send('emergency')}
         >
           <OctagonPause size={22} />
           {panic ? '急停中' : stopped && confirmed && online && !unknown ? '已急停' : '急停'}
-          <small>{online ? '收画面 · 停播音' : '请用电脑'}</small>
+          <small>{online ? '隐藏画面 · 全部停音' : '请用电脑'}</small>
         </button>
       </footer>
     </>

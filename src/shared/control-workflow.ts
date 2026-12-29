@@ -29,7 +29,7 @@ export function getLiveActionUiState({
 }): LiveActionUiState {
   if (busy) {
     return {
-      primaryLabel: '正在上屏…',
+      primaryLabel: '正在输出…',
       primaryDisabled: true,
       secondaryLabel: '处理中…',
       secondaryDisabled: true,

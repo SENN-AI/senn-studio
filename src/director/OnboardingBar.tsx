@@ -3,7 +3,7 @@ import { Check } from 'lucide-react'
 import { activeEvent } from '../season/model'
 import type { Control } from './control'
 import type { Snapshot } from './model'
-import { trialCompleted } from './output-status'
+import { outputStatus, trialCompleted } from './output-status'
 
 const DISMISS_KEY = 'senn.onboarding.dismissed'
 const AIRED_KEY = 'senn.onboarding.aired'
@@ -46,6 +46,7 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
   const outputUrl = c.monitor?.outputUrl ?? ''
   const onair = c.monitor?.live ?? s.live
   const liveAired = onair.revision > 0 && onair.visible
+  const receipt = outputStatus(c.online, onair, c.monitor).receipt
   const aired = trialCompleted(onair, airedOnce)
 
   useEffect(() => {
@@ -150,7 +151,7 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
                 </span>
               )}
             </div>
-            <p>{hasMatch ? `已有 ${event.matches.length} 场` : '批量导赛程，或先建一场临时对阵'}</p>
+            {hasMatch && <p>已有 {event.matches.length} 场</p>}
           </div>
         </li>
         <li
@@ -180,7 +181,7 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
             </div>
             <p>
               {obsConnected
-                ? '输出页已接入'
+                ? '输出页已接入，请在 OBS 核对'
                 : '在 OBS 添加浏览器来源并粘贴地址（1920×1080，勾选「通过 OBS 控制音频」）'}
             </p>
           </div>
@@ -196,9 +197,17 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
           </span>
           <div className="onboarding-copy">
             <div className="onboarding-title">
-              <b>试一次上屏</b>
+              <b>试一次输出</b>
             </div>
-            <p>{aired ? liveAired && c.online ? '画面已上屏' : '本次已试播' : '在右侧点「上屏」试播，再到 OBS 核对画面与声音'}</p>
+            <p>
+              {aired
+                ? liveAired && c.online
+                  ? receipt === '已确认'
+                    ? '已确认输出，请在 OBS 核对画面和音轨'
+                    : '已触发输出，等待输出页回执并核对 OBS'
+                  : '本次已试播'
+                : '点右侧「输出」试播，再到 OBS 核对画面和音轨'}
+            </p>
           </div>
         </li>
       </ol>

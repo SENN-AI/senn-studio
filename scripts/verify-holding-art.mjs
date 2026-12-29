@@ -165,13 +165,12 @@ export async function verifyHoldingArt(a, root) {
   const { live } = await ack('schema 1 holding')
   assert(live.visible && live.revision === 3 && !('season' in live))
   await w.getByRole('button', { name: '画面对比' }).click()
-  const compare = w.getByRole('dialog', { name: '画面对比' })
-  for (const screen of [page, compare.locator('.screen[title="当前输出版本"]')]) {
+  for (const screen of [page, w.locator('.screens.compare .screen[title="当前输出版本"]')]) {
     const holding = screen.locator('.custom-brand .holding-screen')
     await holding.waitFor()
     assert.doesNotMatch(await holding.innerText(), /CSPL|S15/)
   }
-  await compare.getByRole('button', { name: '回到直播台' }).click()
+  await w.getByRole('button', { name: '单屏' }).click()
   await page.evaluate(async () => {
     const image = new Image()
     image.src = '/assets/teal.png'

@@ -224,7 +224,7 @@ export function MediaPanel(panel: MediaPanelProps & { selection?: { kind: Channe
     <div className="cspl-media-line">
       <strong className="cspl-media-title">播放列表</strong>
       <span>控制台预览静音 · 声音仅经 OBS 输出</span>
-      <span className="cspl-media-grow">{!status ? '等待输出页回执' : status.cold ? '未播出' : status.muted ? '已全静音' : ''}</span>
+      <span className="cspl-media-grow">{!status ? '等待输出页回执' : status.cold ? '未播出' : status.muted ? '本软件已静音' : ''}</span>
     </div>
     <Warning {...panel} />
     <div className="cspl-media-tabs" role="group" aria-label="媒体分类">

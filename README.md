@@ -4,7 +4,7 @@
 
 SENN Studio 是一款电竞赛事导播台，通过一个 OBS 浏览器来源播出画面和声音。导播台内的预览始终静音，编辑草稿不会改变正在播出的版本。
 
-**当前源码 v1.0.1** · [最新安装包与 SHA-256](https://github.com/SENN-AI/senn-studio/releases/latest) · [更新记录](CHANGELOG.md) · [发布门槛](docs/v1-execution.md)
+**当前源码 v1.0.2** · [最新安装包与 SHA-256](https://github.com/SENN-AI/senn-studio/releases/latest) · [更新记录](CHANGELOG.md) · [发布门槛](docs/v1-execution.md)
 
 [正式版 v1.0.1](https://github.com/SENN-AI/senn-studio/releases/tag/v1.0.1) 于 2026-12-28 发布。Windows 解包版进程组工作集超标，发布时仍[缺少安装版实机内存、8 小时稳定性和真实 OBS 试录结果](CHANGELOG.md)。
 
@@ -23,21 +23,21 @@ Windows x64 安装包**未签名**，运行前请[核对 SHA-256](docs/operator/
 1. 将程序与资料分开安装。RC5 的「CSPL 导播台」已更名为「SENN Studio」，程序文件仍为 `CSPL-Director.exe`，默认工作库路径不变。日常导播可离线进行。
 2. 点「导赛程」，粘贴[当天对阵与时间](docs/operator/QUICK_START.md#赛前准备)，检查后合并。只播一场可在「赛程」选「+ 临时场」。
 3. 在「设置 → 开播连接」点「复制源地址」（默认 `http://127.0.0.1:3190/render/live`），按[接入 OBS](docs/operator/QUICK_START.md#接入-obs)设置 1920 × 1080、60 FPS 和音频。
-4. 预览「对阵」，核对场次后点「上屏 · 对阵」。若提示动作已重新编排，核对执行步骤，目标不符就点「取消」。在 OBS 短录并回放检查画面、声音和录制轨道。收工时从托盘退出。
+4. 预览「对阵」，核对场次后点「输出 · 对阵」。若提示动作已重新编排，核对执行步骤，目标不符就点「取消」。在 OBS 短录并回放检查画面、声音和录制轨道。收工时从托盘退出。
 
 ## 日常操作
 
-旧版按钮位置见[正式版 v1.0.0 导播指南](https://github.com/SENN-AI/senn-studio/blob/v1.0.0/docs/operator/QUICK_START.md)。
+以下说明适用于当前源码。旧版按钮位置见[正式版 v1.0.1 导播指南](https://github.com/SENN-AI/senn-studio/blob/v1.0.1/docs/operator/QUICK_START.md)或[正式版 v1.0.0 导播指南](https://github.com/SENN-AI/senn-studio/blob/v1.0.0/docs/operator/QUICK_START.md)。
 
 点主台右上角的太阳或月亮切换深浅外观。独立编辑窗和迷你台同步切换，OBS 不受影响。
 
 | 入口 | 用法 |
 | --- | --- |
-| 直播台 | 左侧选场、预览和导图，右侧核对输出和待上屏场次、回退上版、计时、混音。「上屏」和「直接切画」都可能执行编排。只想[恢复隐藏的画面](docs/operator/QUICK_START.md#恢复隐藏的画面)时，优先用右侧的「显示对阵」等显示按钮。误播立即点「急停」 |
+| 直播台 | 左侧选场和预览，右侧核对待输出场次、导在播图、回退上版、计时、混音。点「画面对比」并排核对预览与在播版本。「输出」和「直接切画」都可能执行编排。只想[恢复隐藏的画面](docs/operator/QUICK_START.md#恢复隐藏的画面)时，优先用右侧的「显示对阵」等显示按钮。误播立即点「急停」 |
 | 赛程 | 选择赛季、七图池和战队。可在主台或「独立窗口」切换标签、粘贴 BP。切换标签只更换编辑对象，点「设为本场」会切换准备场次，保留在播画面 |
 | 素材 | 维护战队、别名、地图和播放列表。已上传的音乐和视频可跨赛事复用 |
 | 迷你台 | 从主台右上角打开，默认置顶。可进游戏、切中场、播暂停曲或胜局曲、隐藏画面和急停。点「展开主台」返回 |
-| 设置 | 开播连接（OBS、动作编排与手机遥控）、外观与包装、资料与版本（备份、更新与日志）、高级（直接切画排序、快捷键与 Stream Deck） |
+| 设置 | 开播连接（OBS、动作编排与手机遥控）、外观与包装、高级（直接切画排序、快捷键与 Stream Deck）、资料与版本（备份、更新与日志） |
 
 ## 资料与安全
 

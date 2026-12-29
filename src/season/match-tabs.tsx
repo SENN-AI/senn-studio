@@ -12,7 +12,7 @@ type Props = {
   current?: string;
   select: (id: string) => void;
   close: (id: string) => void;
-  add: () => void;
+  add?: () => void;
   popOut?: () => void;
 };
 
@@ -47,6 +47,7 @@ export function MatchTabs({ tabs, active, current, select, close, add, popOut }:
     select(tabs[next].id);
     strip.current?.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus();
   }
+  if (!add && !popOut && !tabs.length) return null;
   return <div className="ss-tabbar">
     <div ref={strip} className="ss-tabs" role="tablist" aria-label="已打开的场次">
       {tabs.map((match, index) => <div key={match.id} className="ss-tab" role="presentation"
@@ -63,7 +64,7 @@ export function MatchTabs({ tabs, active, current, select, close, add, popOut }:
           aria-label={'关标签 ' + fixture(match)} onClick={() => dismiss(match.id)}><X size={15} /></button>
       </div>)}
     </div>
-    <button ref={plus} className="ss-new" aria-label="+ 新场次" title="新场次" onClick={add}><Plus size={18} /></button>
+    {add && <button ref={plus} className="ss-new" aria-label="+ 新场次" title="新场次" onClick={add}><Plus size={18} /></button>}
     {popOut && <button className="ss-popout" onClick={popOut}><PanelsTopLeft size={16} />独立窗口</button>}
   </div>;
 }

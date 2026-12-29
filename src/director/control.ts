@@ -588,9 +588,17 @@ export function useDirector(
         if (key !== cancel.current) return
         const accepted = await ask({
           actionConfirmation: true,
-          title: e.info.confirmation?.title ?? (payload.hidden ? '更新输出页并保持隐藏？' : '上屏前确认'),
+          title:
+            e.info.confirmation?.title ??
+            (payload.hidden
+              ? payload.liveVisible
+                ? '同步并隐藏当前画面？'
+                : '后台同步（保持隐藏）？'
+              : '输出前确认'),
           message: e.info.warnings,
-          action: e.info.confirmation?.action ?? (payload.hidden ? '仍更新不上屏' : '仍然上屏'),
+          action:
+            e.info.confirmation?.action ??
+            (payload.hidden ? (payload.liveVisible ? '同步并隐藏' : '继续后台同步') : '仍然输出'),
         })
         if (!accepted || key !== cancel.current) return
         if (dirty.current || request.payload.revision !== version.current) {
@@ -602,7 +610,7 @@ export function useDirector(
           payload: { ...request.payload, approved: e.info.approved, liveRevision: e.info.liveRevision },
         })
       }
-      if (action === 'emergency') notify('已发送急停指令，请立即在 OBS 核对画面与声音')
+      if (action === 'emergency') notify('已急停（本软件画面已隐藏、声音已停），请立刻看 OBS 确认画面和声音')
       return result
     } catch (e) {
       sleepAfterWork = false

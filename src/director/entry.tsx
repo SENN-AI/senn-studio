@@ -191,8 +191,8 @@ function App({ session }: { session?: WindowSession }) {
         <button
           type="button"
           className="panic"
-          title="立即隐藏画面、停音并中断 BP 与动作"
-          aria-label="急停：立即隐藏画面、停音并中断 BP 与动作"
+          title="立刻隐藏本软件画面、关掉本软件所有声音，并中断 BP 和动作（保计时，不动 OBS）"
+          aria-label="急停：隐藏本软件画面、关掉本软件所有声音并中断 BP 和动作"
           onClick={stop}
         >
           急停
@@ -276,6 +276,12 @@ function App({ session }: { session?: WindowSession }) {
     target?.focus({ preventScroll: true })
   }
   const m = c.monitor
+  const connectionStatus = !c.online ? '服务断开' : m?.connected ? '输出页已接入' : '未连输出页'
+  const connectionHint = !c.online
+    ? '本机服务断开，请先在 OBS 隐藏来源再重连'
+    : m?.connected
+      ? '输出页已接入（含浏览器预览），开播前请在 OBS 核对画面与音轨'
+      : '未连输出页，请点「设置」复制 OBS 源地址'
   const warning =
     m?.storageError || m?.restoreError || info.warning || m?.media?.warning || m?.receipt?.error ||
     (m?.obs?.obsError && '上次联动 · ' + m.obs.obsError)
@@ -302,7 +308,20 @@ function App({ session }: { session?: WindowSession }) {
           </button>
         </div>
       )}
-      <span className="save-label" role="status" data-saving={c.saving}>
+      <span
+        className="save-label"
+        role="status"
+        data-saving={c.saving}
+        title={
+          c.error
+            ? '自动保存已暂停，请处理下方提示栏'
+            : c.importing
+              ? '正在导入草稿'
+              : c.saving
+                ? '草稿自动保存中（不影响在播）'
+                : '草稿已保存（不影响当前播出；快捷键等本机设置在「设置」里单独保存）'
+        }
+      >
         {m?.obs.busy ? '执行中　' : ''}
         {c.error ? (
           '未保存'
@@ -342,21 +361,7 @@ function App({ session }: { session?: WindowSession }) {
             {page === '直播台' && <div className="desk-notices">{saveStatus}</div>}
             <div className="inline utilities">
               <button
-                title={
-                  !c.online
-                    ? '本机服务已断开，请先在 OBS 隐藏来源再重连'
-                    : m?.connected
-                      ? '已有输出页接入（开播前仍请在 OBS 核对画面与音轨）'
-                      : '打开开播连接设置，复制源地址到 OBS 浏览器来源'
-                }
-                aria-label="开播连接"
-                onClick={() => goTo('设置')}
-              >
-                <span className={'status-dot' + (m?.connected ? ' ok' : '')} />
-                {!c.online ? '服务断开' : m?.connected ? '输出已接入' : '接入 OBS'}
-              </button>
-              <button
-                title="撤销"
+                title="撤销上一步草稿（不影响在播）"
                 aria-label="撤销"
                 disabled={!c.undoCount || c.importing}
                 onClick={async () => {
@@ -372,19 +377,35 @@ function App({ session }: { session?: WindowSession }) {
                 迷你台
               </button>
               <button
-                title={appearance === 'dark' ? '切换浅色' : '切换深色'}
+                title={
+                  appearance === 'dark'
+                    ? '切换浅白界面（仅本机，不影响 OBS）'
+                    : '切换暗黑界面（仅本机，不影响 OBS）'
+                }
                 aria-label={appearance === 'dark' ? '切换浅色' : '切换深色'}
                 onClick={() => setAppearance(appearance === 'dark' ? 'light' : 'dark')}
               >
                 {appearance === 'dark' ? <Sun /> : <Moon />}
               </button>
+              <span id="connection-status" className="connection-status" role="status" title={connectionHint}>
+                <span className={'status-dot' + (m?.connected ? ' ok' : '')} />
+                {connectionStatus}
+              </span>
               <button
-                aria-label="设置"
-                title="设置"
+                title={
+                  !c.online
+                    ? '本机服务已断开，请先在 OBS 隐藏来源再重连'
+                    : m?.connected
+                      ? '已有输出页接入（开播前仍请在 OBS 核对画面与音轨）'
+                      : '打开开播连接设置，复制源地址到 OBS 浏览器来源'
+                }
+                className="connection-settings"
+                aria-describedby="connection-status"
                 aria-current={page === '设置' ? 'page' : undefined}
                 onClick={() => goTo('设置')}
               >
-                <Settings2 />
+                <Settings2 aria-hidden="true" />
+                设置
               </button>
             </div>
           </header>

@@ -305,6 +305,9 @@
 .ss-editor, .ss-schedule { border-radius: var(--radius, 12px); }
 .ss-schedule { gap: 14px; }
 .ss-schedule .ss-bar { flex-wrap: nowrap; }
+.ss-schedule .ss-bar select { flex: 1; text-overflow: ellipsis; }
+.ss-schedule .ss-match-actions button { flex: 1; white-space: nowrap; }
+.ss-empty .ss-match-actions { justify-content: center; }
 .ss-panel .ss-schedule button { padding-inline: 9px; }
 .ss-event { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--ss-line); gap: 8px; }
 .ss-panel .ss-event .ss-bar button {

@@ -62,7 +62,7 @@ export function Mixer(panel: MediaPanelProps & { embedded?: boolean }) {
   const { send, status } = panel;
   const active = channels.filter(kind => status?.channels[kind]);
   const muted = !!status?.muted && !status.cold;
-  const output = !status ? '等待输出页回执' : status.cold ? '未播出' : muted ? '全静音' :
+  const output = !status ? '等待输出页回执' : status.cold ? '未播出' : muted ? '本软件已静音' :
     active.length ? active.map(kind => names[kind]).join(' · ') : '空闲';
   return <section className="cspl-media cspl-media-mixer" aria-label="混音">
     <div className="cspl-media-line">
@@ -71,13 +71,21 @@ export function Mixer(panel: MediaPanelProps & { embedded?: boolean }) {
         {open ? <ChevronDown /> : <ChevronRight />}混音
       </button>}
       <span className="cspl-media-grow">{output}{status?.ducked && !status.muted ? ' · 背景压低至 20%' : ''}</span>
-      <button type="button" aria-pressed={muted}
-        onClick={() => send(command(muted ? 'unmute' : 'mute'))}>
-        {muted ? '取消全静音' : '全静音'}
-      </button>
+      {!panel.embedded && <button
+        type="button"
+        aria-pressed={muted}
+        title={
+          muted
+            ? '取消本软件静音（不动 OBS 混音器）'
+            : '只静音本软件，不影响游戏声和麦克风'
+        }
+        onClick={() => send(command(muted ? 'unmute' : 'mute'))}
+      >
+        {muted ? '取消软件静音' : '软件静音'}
+      </button>}
       {!panel.embedded && <button type="button" className="cspl-media-urgent"
-        title="立即隐藏画面、停音并中断 BP 与动作"
-        aria-label="急停：立即隐藏画面、停音并中断 BP 与动作"
+        title="立刻隐藏本软件画面、关掉本软件所有声音，并中断 BP 和动作（保计时，不动 OBS）"
+        aria-label="急停：隐藏本软件画面、关掉本软件所有声音并中断 BP 和动作"
         onClick={() => send(command('emergency'))}>急停</button>}
     </div>
     <Warning {...panel} />

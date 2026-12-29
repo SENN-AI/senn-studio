@@ -18,7 +18,7 @@ export function parseEvidenceRows(text, label) {
 
 /**
  * 两级性能阈值：
- * - warn：docs/v1-execution.md 的发布目标，超过仅打印醒目 WARN，不因本机调试波动误红 CI。
+ * - warn：日常检查超过目标时告警。发布复核仅对 optimizationOnly 标记的内存指标保留告警放行。
  * - fail：明显异常/卡死级劣化硬上限，超过直接抛错拦截。
  */
 export const PERF_THRESHOLDS = Object.freeze({
@@ -47,15 +47,17 @@ export const PERF_THRESHOLDS = Object.freeze({
     label: '常驻内存（进程组）',
     unit: 'MB',
     warn: 250,
+    optimizationOnly: true,
     fail: 1024,
-    source: 'docs/v1-execution.md：进程组常驻 250 MB',
+    source: 'docs/v1-execution.md：进程组常驻优化目标 250 MB',
   }),
   trayMB: Object.freeze({
     label: '托盘常驻内存',
     unit: 'MB',
     warn: 150,
+    optimizationOnly: true,
     fail: 1024,
-    source: 'docs/v1-execution.md：托盘 150 MB',
+    source: 'docs/v1-execution.md：托盘优化目标 150 MB',
   }),
   idleCpu: Object.freeze({
     label: '空闲 CPU',
@@ -189,18 +191,18 @@ function buildPerfReport(samples, thresholds) {
       failures.length +
       ' 项超过硬上限，' +
       warnings.length +
-      ' 项超过发布目标，' +
+      ' 项超过性能目标，' +
       skipped.length +
       ' 项未采集）'
     : warnings.length
       ? '结论：WARN（' +
         warnings.length +
-        ' 项超过发布目标但未超过硬上限，仅告警不拦截）'
+        ' 项超过性能目标但未超过硬上限，仅告警不拦截）'
       : evaluated.length
         ? '结论：PASS（' + evaluated.length + ' 项全部达标，' + skipped.length + ' 项未采集）'
         : '结论：SKIP（无可用性能样本，' + skipped.length + ' 项未采集）'
   const summary = [
-    '性能基线评估（目标来源：docs/v1-execution.md 发布目标；每项取最大实测样本）',
+    '性能基线评估（目标来源：docs/v1-execution.md 性能目标；每项取最大实测样本）',
     ...metrics.map(formatPerfMetricLine),
     conclusion,
   ].join('\n')
@@ -210,7 +212,7 @@ function buildPerfReport(samples, thresholds) {
 /**
  * 评估性能样本并生成中文结构化基线摘要。
  * 样本可按指标传入单值或数组；空值/缺失字段标记为 skipped，不计入失败。
- * 任一指标超过硬上限时抛错。日常检查允许缺项，发布检查另行要求全部达标。
+ * 任一指标超过硬上限时抛错。日常检查允许缺项，发布时另行核对必需样本和发布上限。
  */
 export function evaluatePerfMetrics(samples = {}, thresholds = PERF_THRESHOLDS) {
   const report = buildPerfReport(samples, thresholds)

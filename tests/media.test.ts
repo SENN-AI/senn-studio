@@ -287,7 +287,7 @@ it('真实渲染控制面板与默认展开的混音器，无音视频元素与�
   const lists = renderToStaticMarkup(createElement(MediaPanel, panel));
   const mixer = renderToStaticMarkup(createElement(Mixer, panel));
   expect(lists).toContain('播放 A');
-  expect(mixer).toContain('aria-label="急停：立即隐藏画面、停音并中断 BP 与动作"');
+  expect(mixer).toContain('aria-label="急停：隐藏本软件画面、关掉本软件所有声音并中断 BP 和动作"');
   expect(mixer).toContain('aria-expanded="true"');
   expect(mixer.match(/class="cspl-media-strip"/g)).toHaveLength(6);
   expect(lists).toContain('单条音量');
@@ -587,7 +587,7 @@ describe('离线 Chromium 真实解码与控制台交互', () => {
     await page.getByRole('button', { name: '播放 B' }).click();
     expect(await page.evaluate(() => studio.command)).toMatchObject({ action: 'play:pause', value: 'B' });
     expect(await page.locator('.cspl-media-strip').count()).toBe(6);
-    await page.getByRole('button', { name: '全静音', exact: true }).click();
+    await page.getByRole('button', { name: '软件静音', exact: true }).click();
     expect(await page.evaluate(() => studio.command?.action)).toBe('mute');
     expect(await page.locator('audio, video').count()).toBe(0);
     expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);

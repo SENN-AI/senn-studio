@@ -131,12 +131,14 @@ function openWindow(small: boolean, editing = false, background = false) {
     return old
   }
   const role = editing ? 'editor' : 'main'
+  const mainDesk = !small && !editing
   const appearance = prefs.currentAppearance()
   const win = new BrowserWindow({
     width: small ? 364 : 1320,
-    height: small ? 370 : 820,
-    minWidth: small ? 305 : 690,
-    minHeight: small ? 300 : 480,
+    height: small ? 370 : editing ? 820 : 788,
+    useContentSize: mainDesk,
+    minWidth: small ? 305 : editing ? 690 : 894,
+    minHeight: small ? 300 : editing ? 480 : 442,
     title: small ? 'SENN Studio · 迷你台' : 'SENN Studio',
     show: false,
     enableLargerThanScreen: mac && quiet,

@@ -61,6 +61,11 @@ describe('赛事工作区和草稿投影', () => {
     expect(html).toContain('导赛程');
     expect(html).toContain('快导 BP');
     expect(html).toContain('+ 新场次');
+    expect(html).not.toContain('aria-label="赛程筛选"');
+    expect(html).not.toContain('aria-label="搜索赛程"');
+    expect(html.match(/>导赛程<\/button>/g)).toHaveLength(1);
+    expect(html.match(/\+ 新场次/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-label="赛事与赛季"[\s\S]+>导赛程<\/button>[\s\S]+>\+ 新场次<\/button>[\s\S]+>\+ 临时场<\/button>[\s\S]+>快导 BP<\/button>/);
   });
 
   it('旧草稿去重，保留本场 BP、阶段、素材和季名，复制配置不复制比赛', () => {
@@ -354,6 +359,8 @@ describe('真实 BP 解析器和联动', () => {
     const html = renderToStaticMarkup(createElement(SeasonPanel, {
       book: start, library, onChange() { throw new Error('误触发更新'); }, notify() { throw new Error('误触发通知'); },
     }));
+    expect(html).toMatch(/aria-label="赛事与赛季"[\s\S]+>导赛程<\/button>[\s\S]+aria-label="赛程筛选"[\s\S]+aria-label="搜索赛程"/);
+    expect(html.match(/\+ 新场次/g)).toHaveLength(1);
     expect(html).toContain('aria-label="七图顺序"');
     expect(html.match(/<li data-kind=/g)).toHaveLength(7);
     expect(html.match(/role="tab"/g)).toHaveLength(2);

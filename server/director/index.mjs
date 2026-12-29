@@ -603,7 +603,7 @@ export function installDirector(ctx) {
               liveRevision: state.live.revision,
               confirmation: warn.length === 1 ? warn[0].confirmation : undefined,
               approved,
-              error: '上屏前请核对素材与目标场次',
+              error: '输出前请核对素材和场次',
             })
           if (!warn.length || !isDeepStrictEqual(payload.approved, approved))
             return res.status(409).json({ error: '确认内容已变化，请重新核对动作和场次' })

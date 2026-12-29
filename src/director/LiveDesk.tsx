@@ -7,7 +7,6 @@ import {
   Expand,
   ArrowRight,
   CalendarPlus,
-  List,
   PencilLine,
   Ellipsis,
   EyeOff,
@@ -45,7 +44,7 @@ import { captions, profile, scene, scenes, matchProfile, outputLabel, differentO
 import { OnboardingBar } from './OnboardingBar'
 import { FixtureTarget, FixtureTeams, FrameSummary } from './FixtureTeams'
 import { DialogLayer, StudioDialog } from './Dialogs'
-import { ExportControls, FixtureList, RestoreOutput } from './TicketTools'
+import { ExportControls, LiveExportButton, RestoreOutput } from './TicketTools'
 import { outputStatus } from './output-status'
 import type { DeskView } from './window-session'
 
@@ -177,16 +176,33 @@ function Cues({ s, c }: Props) {
   const muted = media?.muted && !media.cold
   const config = matchProfile(s.studio)
   const paused = !!media?.channels.pause
-  const muteLabel = muted ? '取消全静音' : immediateStop(s.studio, 'mute') ? '全静音' : '核对静音动作'
+  const muteDirect = immediateStop(s.studio, 'mute')
+  const muteLabel = muted ? '取消软件静音' : muteDirect ? '软件静音' : '核对静音动作'
+  const muteTitle = muted
+    ? '取消本软件静音（不动 OBS 混音器）'
+    : muteDirect
+      ? '只静音本软件，不影响游戏声和麦克风'
+      : '静音动作已自定义，点后会先核对步骤'
+  function isRemapped(key: 'resume' | 'pause' | 'victory') {
+    const steps = config.actions.find((item) => item.id === key)?.steps
+    if (!steps) return false
+    return steps.length !== 1 || steps[0].kind !== 'local' || steps[0].action !== key || Boolean(steps[0].delayMs)
+  }
   function cue(key: 'pause' | 'victory') {
     const program = config.actions.find((item) => item.id === key)
     const mapped = program?.steps.some((step) => step.kind !== 'local' || step.action !== key)
     const available = !!mapped || availableTracks(config.media, key).length > 0
     const name = key === 'pause' ? '暂停' : '胜局'
-    return { available, text: mapped ? '执行' + name + '动作' : '播' + name + '曲' }
+    const title = isRemapped(key)
+      ? name + '动作已自定义（可能切场或不再播曲），点后会先核对步骤'
+      : '播' + name + '曲（走 OBS 音频，背景压低到 20%）'
+    return { available, text: mapped ? '执行' + name + '动作' : '播' + name + '曲', title }
   }
   const pause = cue('pause')
   const victory = cue('victory')
+  const resumeTitle = isRemapped('resume')
+    ? '恢复比赛已自定义（可能切场或改了停音），点后会先核对步骤'
+    : '停掉提示音、中场和 BP 音乐，当前画面不变（不切 OBS 场景）'
   const missing = [!paused && !pause.available && '暂停', !victory.available && '胜局'].filter(Boolean)
   return (
     <>
@@ -194,18 +210,26 @@ function Cues({ s, c }: Props) {
         <button
           disabled={!paused && !pause.available}
           className={paused ? 'selected' : ''}
-          title={paused ? '停止提示音、中场媒体和 BP 音乐，保持当前画面显示状态' : undefined}
+          title={paused ? resumeTitle : pause.title}
           onClick={() => c.act(paused ? 'resume' : 'pause')}
         >
           {paused ? <Play /> : <Music />}
           {paused ? '恢复比赛' : pause.text}
         </button>
-        <button disabled={!victory.available} onClick={() => c.act('victory')}>
+        <button
+          disabled={!victory.available}
+          title={victory.title}
+          onClick={() => c.act('victory')}
+        >
           <Trophy />
           {victory.text}
         </button>
         <button
-          title={immediateStop(s.studio, 'stop') ? '仅停止暂停曲和胜局曲，不隐藏画面' : '已重新编排停音动作，点击后先核对步骤'}
+          title={
+            immediateStop(s.studio, 'stop')
+              ? '只停暂停曲和胜局曲，不影响画面和其他音乐'
+              : '停音动作已自定义，点后会先核对步骤'
+          }
           onClick={() => c.act('stop')}
         >
           <Square />
@@ -213,7 +237,7 @@ function Cues({ s, c }: Props) {
         </button>
         <button
           aria-label={muteLabel}
-          title={muteLabel}
+          title={muteTitle}
           aria-pressed={!!muted}
           onClick={() => c.act(muted ? 'unmute' : 'mute')}
         >
@@ -231,7 +255,11 @@ export function Stop({ c }: Pick<Props, 'c'>) {
   return (
     <div className="inline rescue">
       <button
-        title={immediateStop(c.state?.studio, 'hide') ? '仅隐藏播出画面，保留已同步版本与中场计时' : '已重新编排隐藏动作，点击后先核对步骤'}
+        title={
+          immediateStop(c.state?.studio, 'hide')
+            ? '只隐藏本软件画面（暂停中场媒体，保留版本、提示音和计时）'
+            : '隐藏动作已自定义，点后会先核对步骤'
+        }
         onClick={() => c.act('hide')}
       >
         <EyeOff />
@@ -240,8 +268,8 @@ export function Stop({ c }: Pick<Props, 'c'>) {
       <button
         className="panic"
         onClick={() => c.act('emergency')}
-        title="立即隐藏画面、停音并中断 BP 与动作"
-        aria-label="急停：立即隐藏画面、停音并中断 BP 与动作"
+        title="立刻隐藏本软件画面、关掉本软件所有声音，并中断 BP 和动作（保计时，不动 OBS）"
+        aria-label="急停：隐藏本软件画面、关掉本软件所有声音并中断 BP 和动作"
       >
         <Square />
         急停
@@ -249,8 +277,21 @@ export function Stop({ c }: Pick<Props, 'c'>) {
     </div>
   )
 }
+const receiptHints: Record<string, string> = {
+  已确认: '输出页 5 秒内回执正常（同信号同版本）；浏览器预览也会回执，以 OBS 为准',
+  待确认: '输出页已连上，但 5 秒内没收到当前画面回执',
+  未连输出页: '还没连上输出页，请把「设置 → 开播连接」的地址填进 OBS 浏览器来源',
+  画面异常: '输出页报画面异常，请看「设置 → 开播检查」并核对 OBS',
+}
+
 function OutputReceipt({ receipt }: Pick<ReturnType<typeof outputStatus>, 'receipt'>) {
-  return receipt ? <small data-error={receipt === '画面异常' || undefined}>{receipt}</small> : null
+  if (!receipt) return null
+  const hint = receiptHints[receipt]
+  return (
+    <small data-error={receipt === '画面异常' || undefined} title={hint} aria-description={hint}>
+      {receipt}
+    </small>
+  )
 }
 
 export function OutputLine({ s, c }: Props) {
@@ -259,7 +300,7 @@ export function OutputLine({ s, c }: Props) {
     <div className="air-info">
       <span key={String(air.visible) + c.online} className={air.visible && c.online ? 'lit' : ''}>
         <Radio />
-        {!c.online ? '最后状态' : air.visible ? '画面显示中' : '画面已隐藏'}
+        {!c.online ? '最后状态' : air.revision === 0 ? '未输出' : air.visible ? '画面显示中' : '画面已隐藏'}
       </span>
       {air.revision > 0 && <b title={outputLabel(air)}>{outputLabel(air)}</b>}
       <OutputReceipt receipt={outputStatus(c.online, air, c.monitor).receipt} />
@@ -290,7 +331,8 @@ export function LiveDesk({
 }) {
   const { tool, compare } = view
   const setTool = (tool: DeskView['tool']) => setView(previous => ({ ...previous, tool }))
-  const [overlay, inspect] = useState<'改本场' | '放大预览' | '画面对比' | '查看赛程' | '更多切画' | '混音台'>()
+  const [overlay, inspect] = useState<'改本场' | '放大预览' | '更多切画' | '混音台'>()
+  const [inspectDual, setInspectDual] = useState(false)
   const [visible, setVisible] = useState(!document.hidden)
   useEffect(() => {
     const event = () => setVisible(!document.hidden)
@@ -311,7 +353,7 @@ export function LiveDesk({
   const issue = active && bpProblem(active, event, studio.library)
   const prereq = !empty && selected === 'bp' && !!issue
   const { hasProgram, showing, title: programState, receipt } = outputStatus(c.online, onair, c.monitor)
-  const comparing = !empty && compare && hasProgram
+  const comparing = compare && hasProgram
   const draft = useMemo(() => scene(studio, s.draft, empty ? 'opening' : selected), [studio, s.draft, empty, selected])
   const previewFrame = useMemo(() => <PreviewFrame data={{ ...draft, holdingCountdown: clock }} />, [draft, clock])
   const outputFrame = useMemo(() =>
@@ -396,10 +438,11 @@ export function LiveDesk({
     </select>
   )
   const fixtures = ordered(event.matches)
+  const activeIndex = active ? fixtures.findIndex((m) => m.id === active.id) : -1
   const matchPicker = (
     <div className="desk-chooser" title={active ? identity(active) : '准备场次'}>
       <span aria-hidden="true">
-        {active ? '第 ' + (fixtures.findIndex((m) => m.id === active.id) + 1) + ' 场' : '选本场对阵'}
+        {active ? '第 ' + (activeIndex + 1) + '/' + fixtures.length + ' 场' : '选本场对阵'}
         <ChevronDown />
       </span>
       <select aria-label="准备场次" value={active?.id ?? ''} onChange={(e) => switchTo(e.target.value)}>
@@ -416,32 +459,37 @@ export function LiveDesk({
     onair.visible && mediaMatches &&
     (selected === outputScene ? sync : isDraftSynced(scene(studio, s.draft, outputScene), onair))
   const previewLabels: Record<string, string> = {
+    opening: '开场',
     today: '赛程',
     matchup: '对阵',
     bp: 'BP',
     break: '中场',
-    opening: '开场',
-    ending: '结束',
     announcement: '公告',
+    ending: '结束',
   }
   const aired = sync && !mapped && showing
   const paired = !draft.card && (draft.template === 'matchup' || draft.template === 'bp')
   const airPaired = !onair.card && (onair.template === 'matchup' || onair.template === 'bp')
   const pending = !empty && !problem && !sync && c.online
   const status = !c.online ? '服务断开' : problem ? '未就绪'
-    : sync ? onair.visible ? '已同步' : '已同步 · 隐藏' : '待上屏'
+    : sync ? onair.visible ? '已同步' : '已同步 · 隐藏' : '待输出'
   const changingSlot = pending && onair.visible && paired && outputScene === selected &&
     onair.match.time && draft.match.time && onair.match.time !== draft.match.time
   const fixtureStatus = active?.disposition ? '延期/取消' : active?.status === 'finished' ? '已结束' : ''
   const sceneName = empty ? '开场' : previewLabels[selected]
   const programName = previewLabels[outputScene]
-  const sideBySide = overlay === '画面对比' && hasProgram
+  const sideBySide = overlay === '放大预览' && inspectDual && hasProgram
   const closePanel = () => inspect(undefined)
+  const openZoom = () => {
+    setInspectDual(comparing)
+    inspect('放大预览')
+  }
   const setComparison = (compare: boolean) => setView(previous => ({ ...previous, compare }))
+  const repairMatch = !!problem && !draft.card && !prereq && !!active && ['matchup', 'bp'].includes(selected)
   const repair = () => {
     if (needMatch) document.querySelector<HTMLSelectElement>('.desk-chooser select')?.focus()
     else if (prereq) manage('bp')
-    else if (active && ['matchup', 'bp'].includes(selected)) inspect('改本场')
+    else if (repairMatch) inspect('改本场')
     else manage('manage')
   }
   const take = () => sync && !mapped ? displayOutput('show') : launch(selected)
@@ -451,7 +499,7 @@ export function LiveDesk({
       if (expanded) flushSync(closePanel)
       repair()
     }}>
-      {needMatch ? '选本场' : prereq ? '导 BP' : active && ['matchup', 'bp'].includes(selected) ? '改本场' : '查赛程'}
+      {needMatch ? '选本场' : prereq ? '导 BP' : repairMatch ? '改本场' : '查赛程'}
     </button>
   ) : (
     <button
@@ -463,7 +511,7 @@ export function LiveDesk({
       onClick={() => { if (expanded) closePanel(); take() }}
     >
       <Play />
-      {aired ? '已上屏' : '上屏 · ' + sceneName}
+      {aired ? '已输出' : '输出 · ' + sceneName}
       {expanded && paired && <FixtureTarget match={draft.match} />}
     </button>
   )
@@ -476,40 +524,46 @@ export function LiveDesk({
     </span>
   )
   const programTag = (
-    <span className="monitor-label" title={outputTitle} data-bus={showing ? 'live' : undefined}>
+    <span className="monitor-label" title={onair.visible || !c.online ? outputTitle : '当前输出版本（已隐藏）：' + outputTitle} data-bus={showing ? 'live' : undefined}>
       {onair.visible ? <Radio /> : <EyeOff />}
-      {onair.visible || !c.online ? programState : '已隐藏 · 已同步'} · {programName}
+      {programState} · {programName}
       {airPaired && <FixtureTarget match={onair.match} />}
     </span>
   )
   function cut(key: string) {
     const live = c.online && outputMatches && outputScene === key
-    const ready = !live && selected === key && pending
+    const mappedAction = profileData.actions.some((action) => action.id === key)
+    const handledByTake = !empty && key === selected && !problem && !publish.primaryDisabled
     const name = key === 'game' ? '进游戏' : label(key)
     const Icon = pinIcons[key] ?? Play
     return (
       <button
         key={key}
         disabled={(!active && (key === 'matchup' || key === 'bp')) || !c.online ||
-          (live && !profileData.actions.some((action) => action.id === key))}
+          (live && !mappedAction) || handledByTake}
         aria-label={Object.hasOwn(scenes, key) ? '切画 · ' + name : name}
         data-live={live}
-        data-preview={ready}
+        data-preview-managed={(!live && handledByTake) || undefined}
         title={
           live
             ? '在播 · ' + outputTitle
-            : key === 'game'
-              ? '默认隐藏本软件画面并停提示音、中场与 BP 音乐（不切 OBS 场景）'
-              : ready
-                ? '直接切入 · ' + draftTitle
+            : handledByTake
+              ? '当前已在预览区，请点右侧「输出 · ' + sceneName + '」'
+              : key === 'game'
+                ? '隐藏本软件画面，停掉提示音、中场和 BP 音乐（不切 OBS，不动游戏声和麦）'
                 : '直接切画 · ' + name
         }
-        aria-description={live ? '在播' : ready ? '直接切入当前预览' : '直接切画'}
-        onClick={() => { inspect(undefined); launch(key) }}
+        aria-description={live ? '在播' : handledByTake ? '当前已在预览区，请点右侧输出' : '直接切画'}
+        onClick={() => {
+          if (handledByTake) return
+          inspect(undefined)
+          launch(key)
+        }}
       >
         <Icon />
         <span className="cut-label">{name}</span>
-        {(live || ready) && <small className="pin-status" aria-hidden="true">{live ? '在播' : '切入'}</small>}
+        {live && <small className="pin-status" aria-hidden="true">在播</small>}
+        {!live && handledByTake && <small className="pin-status" aria-hidden="true">已预览</small>}
       </button>
     )
   }
@@ -527,8 +581,20 @@ export function LiveDesk({
           <header className="ticket-head">
             <div className="ticket-engraving" key={active?.id} aria-hidden="true" />
             <div className="desk-pickers">
-              {!empty && matchPicker}
               {eventPicker || <span className="desk-event" title={draft.season}>{event.name} {event.season}</span>}
+              {!empty && matchPicker}
+              {!empty && next && (
+                <button
+                  className="prepare-next"
+                  title={'仅切准备区，在播不变 · ' + identity(next)}
+                  aria-label={(active ? '备下一场 ' : '备首场 ') + fixture(next)}
+                  onKeyDown={(e) => { if (e.repeat) e.preventDefault() }}
+                  onClick={(e) => { if (e.detail < 2) switchTo(next.id) }}
+                >
+                  {active ? '备下一场' : '备首场'}
+                  <ArrowRight />
+                </button>
+              )}
               {active?.date && (
                 <time dateTime={active.date} title={active.date}>
                   <span>{active.date.slice(0, 5)}</span>{active.date.slice(5)}
@@ -541,57 +607,41 @@ export function LiveDesk({
             </div>
             <div className="match-strip">
               {active ? <FixtureHeading key={active.id} match={active} /> : <h1>{empty ? '准备开播' : '未选场'}</h1>}
-              {active ? (
-                <button aria-haspopup="dialog" onClick={() => inspect('改本场')}>
-                  <PencilLine />改本场
-                </button>
-              ) : !empty && <button onClick={temporaryMatch}>+ 临时场</button>}
-              {active && (
-                <button onClick={() => active.bp && !issue && selected !== 'bp' ? select('bp') : editBp()}>
-                  {active.bp && !issue ? selected === 'bp' ? '重导 BP' : '看 BP' : active.bp ? '改 BP' : '贴 BP'}
-                </button>
-              )}
+              <div className="match-actions">
+                {active && !repairMatch && (
+                  <button aria-haspopup="dialog" onClick={() => inspect('改本场')}>
+                    <PencilLine />改本场
+                  </button>
+                )}
+                {!active && !empty && <button onClick={temporaryMatch}>+ 临时场</button>}
+                {empty && <button onClick={editBp}>贴 BP</button>}
+                {active && !prereq && (issue || selected === 'bp') && (
+                  <button onClick={editBp}>{!active.bp ? '贴 BP' : issue ? '改 BP' : '重导 BP'}</button>
+                )}
+                {!empty && scheduleImport}
+              </div>
             </div>
           </header>
           <div className="scene-line">
             <strong>{empty ? '开场预览' : '预览'}</strong>
             {!empty && (
-              <>
-                <div className="choose" role="group" aria-label="准备画面">
-                  {Object.keys(scenes).map((key) => (
-                    <button
-                      key={key}
-                      aria-pressed={selected === key}
-                      aria-label={'预览' + previewLabels[key]}
-                      title={'预览' + label(key)}
-                      onClick={() => select(key)}
-                    >
-                      {previewLabels[key]}
-                    </button>
-                  ))}
-                </div>
-                {next ? (
+              <div className="choose" role="group" aria-label="准备画面">
+                {Object.keys(previewLabels).map((key) => (
                   <button
-                    className="prepare-next"
-                    title={identity(next)}
-                    aria-label={(active ? '备下一场 ' : '备首场 ') + fixture(next)}
-                    onKeyDown={(e) => { if (e.repeat) e.preventDefault() }}
-                    onClick={(e) => { if (e.detail < 2) switchTo(next.id) }}
+                    key={key}
+                    aria-pressed={selected === key}
+                    aria-label={'预览' + previewLabels[key]}
+                    title={'预览' + label(key)}
+                    onClick={() => select(key)}
                   >
-                    {active ? '备下一场' : '备首场'}
-                    <ArrowRight />
+                    {previewLabels[key]}
                   </button>
-                ) : (
-                  <button
-                    title="退出导播台（先保存草稿、隐藏画面并停音）"
-                    aria-label="收工并退出导播台"
-                    onClick={() => desktop.command('quit')}
-                  >
-                    收工
-                  </button>
-                )}
-              </>
+                ))}
+              </div>
             )}
+            <button className="zoom-preview" title="放大预览" aria-label="放大预览" onClick={openZoom}>
+              <Expand /><span>放大预览</span>
+            </button>
           </div>
           <div className={'screens' + (comparing ? ' compare' : '')}>
             {comparing && previewTag}
@@ -617,29 +667,16 @@ export function LiveDesk({
             ) : (
               <span className="frame-label" title={problem || draftTitle}>
                 {changingSlot && <small title={outputTitle}>在播 {onair.match.time}</small>}
-                {problem && !empty ? problem : <FrameSummary frame={draft} label={changingSlot ? '待切' : label(empty ? 'opening' : selected)} />}
+                {(!problem || empty) && (
+                  paired && !changingSlot
+                    ? <b>{'预览 · ' + label(selected)}</b>
+                    : <FrameSummary frame={draft} label={changingSlot ? '待切' : label(empty ? 'opening' : selected)} />
+                )}
               </span>
             )}
-            <ExportControls c={c} draft={empty ? undefined : selected} live={hasProgram} disabled={needMatch || prereq} />
-            <button title="放大预览" aria-label="放大预览" onClick={() => inspect('放大预览')}>
-              <Expand /><span>放大预览</span>
-            </button>
-            {!empty && (
-              <>
-                {scheduleImport}
-                <button title="查看赛程" aria-label="查看赛程" onClick={() => inspect('查看赛程')}>
-                  <List /><span>查看赛程</span>
-                </button>
-              </>
-            )}
+            <ExportControls c={c} draft={empty ? undefined : selected} disabled={needMatch || prereq} />
           </div>
-          {empty ? (
-            <div className="desk-setup">
-              <span>先建一场对阵，在 OBS 添加浏览器来源后即可试播。</span>
-              <button onClick={editBp}>贴 BP</button>
-              <button onClick={() => manage('manage')}>管赛程</button>
-            </div>
-          ) : !!pins.length && (
+          {!empty && !!pins.length && (
             <div className="pinned" role="group" aria-label="直接切画">
               <strong>直接切画</strong>
               {pins.slice(0, 5).map(cut)}
@@ -659,8 +696,9 @@ export function LiveDesk({
               <OutputReceipt receipt={receipt} />
               {hasProgram && (
                 <button
-                  onClick={() => comparing ? setComparison(false) : inspect('画面对比')}
-                  title={comparing ? '恢复单屏预览' : '对比当前预览与已同步播出画面（PGM）'}
+                  aria-pressed={comparing}
+                  onClick={() => setComparison(!comparing)}
+                  title={comparing ? '恢复单屏预览' : '在主区并排对比预览与当前在播画面（PGM）'}
                 >
                   <Columns2 />{comparing ? '单屏' : '画面对比'}
                 </button>
@@ -670,16 +708,21 @@ export function LiveDesk({
               <div className="ticket-pgm">
                 {hasProgram && onair.visible ? (
                   <div className="screen">{pgm}</div>
-                ) : <div className="off-monitor"><EyeOff />{hasProgram ? '画面已隐藏' : '等待首次上屏'}</div>}
+                ) : <div className="off-monitor"><EyeOff />{hasProgram ? '画面已隐藏' : '尚未输出'}</div>}
               </div>
             )}
             <div className="ticket-now">
-              {hasProgram ? (
+              {hasProgram && (
                 <strong key={onair.revision} title={outputTitle}>
                   <FrameSummary frame={onair} label={captions[onair.card || onair.template]} />
                 </strong>
-              ) : <span>尚未上屏画面</span>}
-              <RestoreOutput s={s} c={c} />
+              )}
+              {(hasProgram || c.monitor?.previous != null) && (
+                <div className="live-tools">
+                  {hasProgram && <LiveExportButton c={c} />}
+                  <RestoreOutput s={s} c={c} />
+                </div>
+              )}
             </div>
           </div>
           {warning}
@@ -702,14 +745,14 @@ export function LiveDesk({
                     disabled={publish.secondaryDisabled}
                     title={
                       onair.visible
-                        ? '将当前预览推送到输出页并隐藏在播画面（会立即撤下当前画面）'
-                        : '仅将当前预览预载到输出页，继续保持隐藏不上屏'
+                        ? '把预览推到输出页，并立刻隐藏当前画面'
+                        : '先同步到输出页，暂时隐藏不显示'
                     }
                     onClick={() => c.act(selected, {
                       hidden: true, liveRevision: onair.revision, liveVisible: onair.visible,
                     })}
                   >
-                    更新不上屏
+                    {onair.visible ? '同步并隐藏' : '后台同步'}
                   </button>
                 )}
                 {onair.revision > 0 && !onair.visible && (empty || !sync || mapped || !!problem) && (
@@ -759,7 +802,7 @@ export function LiveDesk({
             </div>
             <div className="desk-content" hidden={tool !== '现场'}>
               <Cues s={s} c={c} />
-              {audio?.muted && !audio.cold ? <small>已全静音</small> : playing && <small>{playing.name}</small>}
+              {audio?.muted && !audio.cold ? <small>本软件已静音</small> : playing && <small>{playing.name}</small>}
             </div>
             <div className="desk-content" hidden={tool !== '计时'}>
               <TimeControls c={c} s={s} />
@@ -791,16 +834,9 @@ export function LiveDesk({
                 />
               </div>
             )}
-            {overlay === '查看赛程' && (
-              <FixtureList fixtures={fixtures} current={active?.id} prepare={(id) => { closePanel(); switchTo(id) }}>
-                <button onClick={() => { closePanel(); temporaryMatch() }}>+ 临时场</button>
-                {scheduleImport}
-                <button onClick={() => { closePanel(); manage('manage') }}>管赛程</button>
-              </FixtureList>
-            )}
             {overlay === '更多切画' && <div className="more-pins">{pins.slice(5).map(cut)}</div>}
             {overlay === '混音台' && <Mixer {...mixer} embedded />}
-            {(overlay === '放大预览' || overlay === '画面对比') && (
+            {overlay === '放大预览' && (
               <>
                 <div className="ticket-inspect" data-dual={sideBySide}>
                   <section>
@@ -816,8 +852,13 @@ export function LiveDesk({
                 </div>
                 <footer className="inspect-actions">
                   {!empty && takeButton(true)}
-                  {sideBySide && !empty && (
-                    <button onClick={() => { closePanel(); setComparison(true) }}><Columns2 />并排监看</button>
+                  {hasProgram && (
+                    <button
+                      aria-pressed={sideBySide}
+                      onClick={() => setInspectDual((value) => !value)}
+                    >
+                      <Columns2 />{sideBySide ? '仅看预览' : '对比在播'}
+                    </button>
                   )}
                   <button onClick={closePanel}>回到直播台</button>
                 </footer>
@@ -871,11 +912,14 @@ export function Mini({ s, c }: Props) {
         </header>
         <OutputLine s={s} c={c} />
         <div className="inline mini-scenes">
-          <button title="默认隐藏本软件画面并停提示音、中场与 BP 音乐（不切 OBS 场景）" onClick={() => c.act('game')}>
+          <button
+            title="隐藏本软件画面，停掉提示音、中场和 BP 音乐（不切 OBS，不动游戏声和麦）"
+            onClick={() => c.act('game')}
+          >
             <Gamepad2 />
             进游戏
           </button>
-          <button title="默认切换到中场休息画面" onClick={() => c.act('break')}>
+          <button title="切中场休息画面（按中场声源播音）" onClick={() => c.act('break')}>
             <Timer />
             切中场
           </button>

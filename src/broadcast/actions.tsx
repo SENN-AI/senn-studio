@@ -152,7 +152,7 @@ export function Actions({ eventId, config, onChange, status, execute, notify, sa
       <input value={program.label} maxLength={48} placeholder="快捷区显示名称"
         onChange={e => edit({ ...program, label: e.target.value })} />
     </label>}
-    <p>动作中的本地步骤按默认功能直接执行，不会嵌套触发其他编排；「急停」始终立即生效，不能被改写。</p>
+    <p>本地步骤只在本软件内按默认执行，不会嵌套触发；「急停」始终生效且不能改写。</p>
     <datalist id={prefix + '-scenes'}>{status?.overview?.scenes.map(scene => <option key={scene} value={scene} />)}</datalist>
     <datalist id={prefix + '-inputs'}>{status?.overview?.inputs.map(item => <option key={item.name} value={item.name} />)}</datalist>
     {program.steps.map((step, index) => <div className="bcast-step" key={index}>
@@ -168,7 +168,7 @@ export function Actions({ eventId, config, onChange, status, execute, notify, sa
       <StepFields step={step} prefix={prefix}
         update={value => steps(program.steps.map((item, i) => i === index ? value : item))} />
     </div>)}
-    {mapped && <p>{config.enabled ? '执行前会先检查目标 OBS 场景和来源是否存在，任一项缺失都会停止整个动作。' : '此动作包含 OBS 步骤，需要开启 OBS 联动；未开启时失败后可选择仅执行本地步骤。'}</p>}
+    {mapped && <p>{config.enabled ? '执行前会先检查目标 OBS 场景和来源是否存在，任一项缺失都会停止整个动作。' : '含 OBS 步骤，需先开 OBS 联动；没开时失败后可只跑本地步骤。'}</p>}
     {issue && <p className="bcast-alert" role="alert">{issue}</p>}
     <div className="bcast-row">
       <button type="button" disabled={program.steps.length >= maxSteps}

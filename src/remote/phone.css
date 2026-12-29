@@ -1,6 +1,6 @@
 *{box-sizing:border-box}
 :root{--ink:#161713;--paper:#f2f2ef;--muted:#555852;--orange:#ff5a00;--line:#cecfca;color-scheme:light;font:14px/1.4 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:radial-gradient(#16170e0a .6px,transparent .8px) 0 0/3px 3px,var(--paper);font-variant-numeric:tabular-nums}
-body,h1,h2,p{margin:0}
+body,h1,p{margin:0}
 main{width:min(100%,480px);margin:auto;padding:max(14px,env(safe-area-inset-top)) max(15px,env(safe-area-inset-right)) 0 max(15px,env(safe-area-inset-left));min-height:100svh;display:flex;flex-direction:column}
 button,input{color:inherit;font:inherit;min-width:0;cursor:pointer;touch-action:manipulation}
 button{border:1px solid #c5c6c0;min-height:44px;font-weight:650;background:#e8e9e4;border-radius:10px;-webkit-tap-highlight-color:transparent;transition:transform .09s,background-color .14s,border-color .14s;user-select:none}
@@ -21,7 +21,7 @@ header span{gap:5px;font-weight:650;font-size:12px}
 h1{font-size:20px;line-height:1.25;overflow-wrap:anywhere}
 .fixture small{color:var(--muted);font-weight:600;font-size:11px}
 em{font:italic 800 13px Arial;color:#686a65;margin:0 4px}
-.screen{position:relative;background:linear-gradient(100deg,#121311 32%,transparent),repeating-linear-gradient(102deg,#121311 0 12px,#1a1b17 12px 13px);padding:12px 15px;border-radius:10px;color:var(--paper)}
+.screen{margin-bottom:11px;position:relative;background:linear-gradient(100deg,#121311 32%,transparent),repeating-linear-gradient(102deg,#121311 0 12px,#1a1b17 12px 13px);padding:12px 15px;border-radius:10px;color:var(--paper)}
 .screen::before{content:"";position:absolute;left:0;top:13px;background:var(--orange);width:4px;height:15px}
 .screen>div{color:#d6d8d2;font-size:12px}
 .screen span{color:#ff9255;font-weight:650}
@@ -33,7 +33,7 @@ article strong{font:700 clamp(36px,11vw,54px)/1 Arial;letter-spacing:-1.5px}
 article p{font-size:13px;margin-top:5px;color:#d6d8d2}
 article svg{color:var(--orange)}
 .dial{width:clamp(68px,20vw,92px)}
-.timer{min-height:44px;margin:8px 0 11px;color:var(--muted);font-size:13px}
+.timer{min-height:44px;margin-top:8px;color:var(--muted);font-size:13px}
 .timer b{font:700 18px Arial;color:var(--ink)}
 .timer button{color:var(--ink);flex:1;font-size:14px}
 .timer button:nth-child(2){background:#fff;border-color:var(--line);flex:1.2}
@@ -57,6 +57,7 @@ footer button{width:100%;background:#fff2f1;color:#9d2b0b;border:1px solid #d645
 footer button:hover:enabled{background:#ffe5e2;border-color:#b42318}
 footer button small{margin-left:auto;font-size:12px;font-weight:500;color:#7c3823}
 .sheet{display:grid;gap:12px;align-content:center;border-top:2px solid var(--ink);padding:16px 4px;flex:1;overflow-wrap:anywhere;animation:reveal .18s ease-out}
+.sheet:not(.pairing){margin-top:10px}
 .sheet div{font-size:17px;border-bottom:1px solid var(--line);padding-bottom:10px}
 .sheet p,.sheet small{display:block;font-size:13px;color:var(--muted)}
 .sheet button{min-height:48px}
@@ -70,13 +71,13 @@ footer button small{margin-left:auto;font-size:12px;font-weight:500;color:#7c382
   .keys button{padding:5px 8px;gap:5px;font-size:13px;min-height:46px}
   .fixture{padding:4px 0;margin-top:5px}
   .fixture h1{font-size:17px}
-  .screen{padding:8px 12px}
+  .screen{padding:8px 12px;margin-bottom:7px}
   .screen:before{top:9px}
   .dial{width:64px}
   article{min-height:67px}
   article p{font-size:12px}
   label{margin:5px 0 0}
-  .timer{margin:5px 0 7px}
+  .timer{margin-top:5px}
   footer{padding:6px 0 max(6px,env(safe-area-inset-bottom))}
   footer button{min-height:46px;padding:6px 8px}
   footer p{min-height:21px}
@@ -84,15 +85,15 @@ footer button small{margin-left:auto;font-size:12px;font-weight:500;color:#7c382
 }
 @media(orientation:landscape) and (min-width:560px){
   main{width:min(100%,940px)}
-  .deck{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:14px}
-  .display{display:flex;flex-direction:column}
-  .screen{flex:1;display:grid;grid-template-rows:auto 1fr}
-  .timer{margin-bottom:0}
+  .deck{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-rows:auto 1fr auto;column-gap:14px}
+  .screen{grid-row:1/3;margin:0;display:grid;grid-template-rows:auto 1fr}
+  .timer{grid-row:3;grid-column:1}
+  .audio{grid-column:2;grid-row:2/4;align-self:end}
   .fixture{border:0;margin:0;min-height:44px;padding:1px 0}
   .fixture div{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px}
   .fixture button{min-height:44px}
   .sheet{grid-template-columns:1fr 1fr;gap:7px}
-  .sheet h2,.sheet p{grid-column:1/-1}
+  .sheet:not(.pairing) h1,.sheet p{grid-column:1/-1}
   footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
   footer button{width:51%}
   footer p{min-height:0}

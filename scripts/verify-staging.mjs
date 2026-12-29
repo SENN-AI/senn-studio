@@ -50,7 +50,7 @@ export async function verifySyncedOutput(startScenario) {
     await until(async () => (await monitor()).live.visible, '仅显示已同步的 BP')
     assert.equal((await monitor()).live.revision, synced.revision)
     assert.equal((await monitor()).live.template, 'bp')
-    await w.locator('.transport').getByRole('button', { name: '急停：立即隐藏画面、停音并中断 BP 与动作', exact: true }).click()
+    await w.locator('.transport').getByRole('button', { name: '急停：隐藏本软件画面、关掉本软件所有声音并中断 BP 和动作', exact: true }).click()
     await until(async () => !(await monitor()).live.visible, '恢复后底栏急停隐藏 BP')
     await click('赛程')
     const first = async () => (await call('studio')).studio.book.events[0].matches[0]

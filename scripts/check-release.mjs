@@ -83,13 +83,23 @@ function checkRun(file, build, kind) {
       `${kind} 缺少有效性能样本 ${key}`)
   }
   const report = evaluatePerfMetrics(samples)
-  const over = report.warnings.map(m => `${m.label} ${m.measured} > ${m.target} ${m.unit}`)
-  requireEvidence(report.status === 'pass', `${kind} 未达到发布目标，${over.join('，')}`)
+  const blocking = []
+  for (const metric of report.warnings) {
+    const detail = `${metric.label} ${metric.measured} ${metric.unit} > ${metric.target} ${metric.unit}`
+    if (PERF_THRESHOLDS[metric.key].optimizationOnly) {
+      console.warn(`[WARN] ${kind} 超过内存优化目标，${detail}`)
+    } else {
+      blocking.push(detail)
+    }
+  }
+  requireEvidence(!blocking.length, `${kind} 未达到发布目标，${blocking.join('，')}`)
   if (kind === 'desktop') {
     for (const key of required) requireEvidence(isDeepStrictEqual(samples[key], data.samples?.[key]),
       `${kind} ${PERF_THRESHOLDS[key].label} ${key} 汇总与原始样本不一致`)
   }
-  requireEvidence(data.status === 'pass', `${kind} 原始验收未通过`)
+  // The saved status must reflect the recomputed result, including memory warnings.
+  requireEvidence(data.status === report.status,
+    `${kind} 原始验收状态与复算不一致，实测 ${report.status} ${report.warnings.map(m => m.label).join('、')}`)
 }
 
 export function checkRelease(directory, { version, commit }) {

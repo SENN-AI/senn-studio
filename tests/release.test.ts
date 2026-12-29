@@ -81,9 +81,10 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-it('发布指南中的六项上限与实际评估使用相同数值和单位', () => {
-  const limits = [...guide.matchAll(/^\|\s*`(\w+)`\s*\|[^|]+\|\s*(\d+)\s*(ms|MB|%)\s*\|/gm)]
+it('发布指南区分四项上限和两项内存优化目标，数值和单位与实际评估一致', () => {
+  const limits = [...guide.matchAll(/^\|\s*`(\w+)`\s*\|[^|]+\|\s*(\d+)\s*(ms|MB|%)\s*\|\s*(发布上限|优化目标)\s*\|/gm)]
   expect(limits.map(([, key]) => key).sort()).toEqual(Object.keys(PERF_THRESHOLDS).sort())
+  expect(limits.filter(m => m[4] === '优化目标').map(m => m[1])).toEqual(['residentMB', 'trayMB'])
   for (const [, key, value, unit] of limits)
     expect(PERF_THRESHOLDS[key as keyof typeof PERF_THRESHOLDS]).toMatchObject({ warn: Number(value), unit })
 })
@@ -180,12 +181,76 @@ it.each([
   [{ commit: 'c'.repeat(40) }, '提交'],
   [{ platform: 'darwin' }, 'Windows x64'],
   [{ status: 'fail' }, 'desktop'],
+  [{ status: 'warn' }, '原始验收'],
 ] as const)('按原始样本复算，拒绝非完整桌面验收 %s', (change, reason) => {
   write('desktop.jsonl', desktopLog(desktopRows, { ...run, ...change }))
   expect(() => verify()).toThrow(reason)
 })
 
 const soakLog = soakRows.join('\n')
+function desktopMemory(residentMB: number, trayMB: number, status = 'warn') {
+  const rows = structuredClone(desktopRows)
+  Object.assign(rows.find(r => r.type === 'desktop')!.data, { residentMB })
+  Object.assign(rows.find(r => r.type === 'tray')!.data, { residentMB: trayMB })
+  const measured = desktopSamples(rows)
+  write('desktop.jsonl', desktopLog(rows, { ...run, status, samples: measured }))
+}
+
+it('桌面和长稳仅内存超优化目标时保留 WARN，命令行列出峰值并允许发布', () => {
+  desktopMemory(703, 321)
+  const rows = soakRows.slice(0, -1)
+  rows[3] = rows[3].replace('"residentMB":238', '"residentMB":260')
+  rows.push(row('perf-baseline', {
+    ...run, kind: 'soak', status: 'warn',
+    samples: { startupMs: [2100], receiptMs: Array(480).fill(45), residentMB: [260, ...Array(479).fill(238)] },
+  }, duration))
+  write('soak.jsonl', rows.join('\n'))
+  write('release-evidence.json', JSON.stringify(manifest))
+  const result = spawnSync(process.execPath, ['scripts/check-release.mjs', dir], { encoding: 'utf8', timeout: 10000 })
+  expect(result.status).toBe(0)
+  expect(result.stderr).toMatch(/WARN.*desktop.*703.*250 MB/)
+  expect(result.stderr).toMatch(/WARN.*desktop.*321.*150 MB/)
+  expect(result.stderr).toMatch(/WARN.*soak.*260.*250 MB/)
+  expect(result.stdout).toContain(nsis.installerSha256)
+})
+
+it.each([[251, 150], [250, 151], [1024, 1024]])('仅内存告警可以放行，常驻 %d MB、托盘 %d MB', (resident, tray) => {
+  desktopMemory(resident, tray)
+  expect(verify()).toBe(nsis.installerSha256)
+})
+
+it.each([[1025, 150], [250, 1025]])('内存超过硬上限依然拦截，常驻 %d MB、托盘 %d MB', (resident, tray) => {
+  desktopMemory(resident, tray)
+  expect(() => verify()).toThrow(/硬上限/)
+})
+
+it.each(['fail', 'pass', 'skipped'])('不能把内存告警与原始状态 %s 的冲突放行', status => {
+  desktopMemory(703, 321, status)
+  expect(() => verify()).toThrow(/原始验收/)
+})
+
+it.each([
+  ['startup', { ms: 3001 }, '启动至可操作'],
+  ['interaction', { feedbackMs: 101 }, '操作反馈'],
+  ['output', { delay: 201 }, '输出确认'],
+  ['tray', { cpu: 1.01 }, '空闲 CPU'],
+] as const)('内存告警不能掩盖其他发布上限 %s', (type, change, reason) => {
+  const rows = structuredClone(desktopRows)
+  Object.assign(rows.find(r => r.type === 'desktop')!.data, { residentMB: 703 })
+  Object.assign(rows.find(r => r.type === type)!.data, change)
+  write('desktop.jsonl', desktopLog(rows, { ...run, status: 'warn', samples: desktopSamples(rows) }))
+  expect(() => verify()).toThrow(reason)
+})
+
+it.each([
+  ['"ms":2100', '"ms":3001', '启动至可操作'],
+  ['"delay":45', '"delay":201', '输出确认'],
+])('长稳中的内存告警不能掩盖 %s 超限', (before, after, reason) => {
+  const log = soakLog.replace('"residentMB":238', '"residentMB":260').replace('"status":"pass"', '"status":"warn"')
+  write('soak.jsonl', log.replaceAll(before, after))
+  expect(() => verify()).toThrow(reason)
+})
+
 it.each([
   ['未打包', soakLog.replace('"package":true', '"package":false'), '打包'],
   ['无起点', soakRows.filter(line => !line.includes('endurance-start')).join('\n'), 'endurance-start'],
@@ -193,7 +258,9 @@ it.each([
   ['仅一条采样', [...soakRows.slice(0, 4), ...soakRows.slice(-2)].join('\n'), '采样'],
   ['采样间隔过长', soakLog.replace('00:02:00', '00:03:20'), '采样'],
   ['顺序错误', soakLog.replace('"minutes":2,', '"minutes":3,'), '采样'],
-  ['原始内存超标', soakLog.replace('"residentMB":238', '"residentMB":260'), '常驻内存'],
+  ['原始内存告警与汇总状态不符', soakLog.replace('"residentMB":238', '"residentMB":260'), '常驻内存'],
+  ['轮末内存超过硬上限', soakLog.replace('"residentMB":238', '"residentMB":1025'), '硬上限'],
+  ['轮末内存无效', soakLog.replace('"residentMB":238', '"residentMB":null'), '采样'],
   ['原始回执超标', soakLog.replace('"delay":45', '"delay":210'), '输出确认'],
   ['损坏的 JSON', '{\n' + soakLog, 'JSON'],
 ])('拒绝稳定性记录中的%s', (_, log, reason) => {

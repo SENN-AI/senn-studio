@@ -70,7 +70,7 @@ function captureFailure(run: () => unknown) {
 }
 
 describe('性能基线默认阈值', () => {
-  it('与 docs/v1-execution.md 发布目标及严重劣化硬上限一致', () => {
+  it('与 docs/v1-execution.md 性能目标及严重劣化硬上限一致', () => {
     expect(PERF_THRESHOLDS.startupMs).toMatchObject({ warn: 3000, fail: 15000 })
     expect(PERF_THRESHOLDS.feedbackMs).toMatchObject({ warn: 100, fail: 15000 })
     expect(PERF_THRESHOLDS.receiptMs).toMatchObject({ warn: 200, fail: 3000 })
@@ -107,7 +107,7 @@ describe('性能基线评估 evaluatePerfMetrics', () => {
       hardLimit: 15000,
     })
     expect(metric(report, 'idleCpu')).toMatchObject({ measured: 0.8, average: 0.65, status: 'pass', target: 1, hardLimit: 80 })
-    expect(report.summary).toContain('性能基线评估（目标来源：docs/v1-execution.md 发布目标；每项取最大实测样本）')
+    expect(report.summary).toContain('性能基线评估（目标来源：docs/v1-execution.md 性能目标；每项取最大实测样本）')
     expect(report.summary).toContain('[PASS] 启动至可操作（冷启动）：实测最大 2200 ms（2 个样本，平均 2000 ms）')
     expect(report.summary).toContain('目标 ≤ 3000 ms')
     expect(report.summary).toContain('硬上限 ≤ 15000 ms')
@@ -142,7 +142,7 @@ describe('性能基线评估 evaluatePerfMetrics', () => {
     })
     expect(report.summary).toContain('[WARN] 启动至可操作（冷启动）：实测最大 3400 ms（2 个样本，平均 2300 ms）')
     expect(report.summary).toContain('目标 ≤ 3000 ms｜硬上限 ≤ 15000 ms')
-    expect(report.summary).toContain('结论：WARN（1 项超过发布目标但未超过硬上限，仅告警不拦截）')
+    expect(report.summary).toContain('结论：WARN（1 项超过性能目标但未超过硬上限，仅告警不拦截）')
   })
 
   it.each([101, 6089, 15000])('操作反馈 %d ms 超过目标但仍在硬上限内时仅告警', (value) => {
@@ -193,7 +193,7 @@ describe('性能基线评估 evaluatePerfMetrics', () => {
     expect(failure.message).toContain('实测最大 5000 ms')
     expect(failure.message).toContain('常驻内存（进程组）')
     expect(failure.message).toContain('实测最大 2048 MB')
-    expect(failure.message).toContain('结论：FAIL（3 项超过硬上限，0 项超过发布目标，0 项未采集）')
+    expect(failure.message).toContain('结论：FAIL（3 项超过硬上限，0 项超过性能目标，0 项未采集）')
   })
 
   it.each([

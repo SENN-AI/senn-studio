@@ -84,7 +84,7 @@ async function reportPerfBaseline(build) {
           metric.unit,
       )
       .join('；')
-    console.warn('[WARN] 性能基线超过发布目标（软告警，不拦截 CI）：' + detail)
+    console.warn('[WARN] 超过性能目标（软告警，不拦截 CI）：' + detail)
   }
   console.log(report.summary)
   const row = perfEvidenceRow(report)

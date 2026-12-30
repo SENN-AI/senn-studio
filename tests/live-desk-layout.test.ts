@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { deskMenus } from '../scripts/verify-desktop.mjs'
+import { deskMenus, holdingSourceLabels } from '../scripts/verify-desktop.mjs'
 import { SeasonPanel } from '../src/season/season-panel'
 import { migrate, profile, scene, type Snapshot } from '../src/director/model'
 import type { Control } from '../src/director/control'
-import type { MediaPanelProps } from '../src/media/model'
+import { MediaPanel, type MediaPanelProps } from '../src/media'
 import { createDefaultState } from '../src/shared/state'
 import { createReadyState } from './fixtures'
 
@@ -146,6 +146,19 @@ describe('单工作台与播出控制', () => {
       expect(tools).not.toContain('编辑场次')
     } finally { vi.unstubAllGlobals() }
   })
+  it.each(['holding', 'video'] as const)('素材库 %s 的中场声源与桌面验收同序且单选', kind => {
+    const panel = makeMixer(makeSnapshot(false, true))
+    for (const [index, holdingSource] of (['music', 'video', 'silent'] as const).entries()) {
+      const html = renderToStaticMarkup(createElement(MediaPanel, {
+        ...panel, config: { ...panel.config, holdingSource }, selection: { kind, setKind() {} },
+      }))
+      const group = html.match(/role="group" aria-label="中场声源">(.*?)<\/div>/s)?.[1] ?? ''
+      const buttons = [...group.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*>([^<]+)<\/button>/g)]
+      expect(buttons.map(m => m[2])).toEqual(holdingSourceLabels)
+      expect(buttons.filter(m => m[1] === 'true').map(m => m[2])).toEqual([holdingSourceLabels[index]])
+    }
+  })
+
   it('最小内容区尺寸与原生单窗约束', () => {
     const main = read('desktop/main.ts')
     expect(main).toMatch(/useContentSize: true,\s+minWidth: 894,\s+minHeight: 442/)

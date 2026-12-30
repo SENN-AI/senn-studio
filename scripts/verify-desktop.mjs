@@ -261,6 +261,7 @@ async function layouts({ w, app, log }, appearance, connected) {
 }
 // Independent expectations for the fresh schedule and migrated integration fixtures.
 // Keep the accessible names here so the component regression exercises these same selectors.
+export const holdingSourceLabels = ['中场音乐', '视频原声', '中场无声']
 export const deskMenus = {
   s16: {
     main: ['中场模板', '地图BP', '赛程', '对阵'],
@@ -592,7 +593,7 @@ async function pasteSchedule(a) {
   await button('音视频').click()
   await w.locator('.cspl-media-tabs').getByRole('button', { name: /^中场音乐/ }).click()
   const source = w.getByRole('group', { name: '中场声源' })
-  assert.deepEqual(await source.getByRole('button').allTextContents(), ['中场音乐', '视频原声', '静音'])
+  assert.deepEqual(await source.getByRole('button').allTextContents(), holdingSourceLabels)
   assert.equal(await source.locator('[aria-pressed=true]').count(), 1)
   await w.locator('.media-advanced > summary').click()
   await w.locator('.media-advanced[open]').waitFor()

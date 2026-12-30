@@ -674,9 +674,9 @@ async function pasteSchedule(a) {
 }
 // This fixture has one local BP step. The intro creates one signal and a new live
 // revision. Later card reveals advance the signal without replacing that revision.
-export function checkBpAction(before, after) {
+export function checkBpAction(before, after, fromVisible) {
   const { live, receipt } = after
-  assert(before.live.visible && before.live.template === 'matchup' && !before.live.card &&
+  assert(before.live.visible === fromVisible && before.live.template === 'matchup' && !before.live.card &&
     live.visible && live.template === 'bp' && live.match.id && live.match.id === before.live.match.id &&
     live.eventId && live.eventId === before.live.eventId && live.bp.maps.length === 7 &&
     live.bpPlayback.phase === 'intro' && live.bpPlayback.playing && live.bpPlayback.revealedCount === 0 &&
@@ -686,7 +686,7 @@ export function checkBpAction(before, after) {
     receipt.revision === live.revision, 'BP 回执与此次输出不符')
 }
 
-async function publishBp({ w, monitor, ack }, cancelFirst = false) {
+async function publishBp({ w, monitor, ack }, { fromVisible, cancelFirst = false }) {
   const before = await monitor()
   const preview = previewButton(w, deskMenus.s16.bp)
   await preview.click()
@@ -706,7 +706,7 @@ async function publishBp({ w, monitor, ack }, cancelFirst = false) {
   await decision.getByRole('button', { name: '仍然输出', exact: true }).click()
   await until(async () => (await monitor()).live.template === 'bp', 'BP')
   const intro = await ack('UI BP')
-  checkBpAction(before, intro)
+  checkBpAction(before, intro, fromVisible)
   return intro
 }
 
@@ -798,9 +798,11 @@ async function verifyOnAirLayout(a, page, s) {
     const face = dial.locator('svg')
     assert(await dial.isVisible())
     assert(await face.isVisible())
-    const box = await dial.boundingBox()
+    // The dialog translates during entry. Compare both rectangles in the same frame.
+    const [box, faceBox] = await dial.evaluate(el =>
+      [el, el.querySelector('svg')].map(node => node.getBoundingClientRect().toJSON()))
     assert(box.width >= 60 && box.width === box.height)
-    assert.deepEqual(await face.boundingBox(), box)
+    assert.deepEqual(faceBox, box)
     assert(await face.locator('circle[pathLength="72"][stroke-dasharray]').isVisible())
     assert(await face.locator('circle[pathLength="1"][stroke-dasharray]').isVisible())
     await snapshot(a.app, w, id + '-timer')
@@ -840,12 +842,16 @@ async function verifyOnAirLayout(a, page, s) {
   checkPreviewUnchanged(prepared, await monitor())
   await button('隐藏画面').click()
   await until(async () => !(await monitor()).live.visible, '撤下 SENN 画面')
+  const hidden = await a.ack('UI hide matchup')
+  assert.equal(hidden.live.visible, false)
+  assert.equal(hidden.live.revision, prepared.live.revision)
+  assert.equal(hidden.signal, prepared.signal + 1)
   await w.locator('.day-list button').filter({ hasText: '星火' }).click()
   await until(async () => (await call('studio')).studio.book.events[0].currentId === s.studio.book.events[0].currentId, '重新选中原场')
-  const intro = await publishBp(a, true)
+  const intro = await publishBp(a, { fromVisible: false, cancelFirst: true })
   await verifyBpRun(a, intro)
   // Leave a running BP with a previous version for the existing exit and emergency checks.
-  await publishBp(a)
+  await publishBp(a, { fromVisible: true })
   await button('设置').click()
   await w.locator('dialog.shade').waitFor({ state: 'detached' })
   await snapshot(a.app, w, 'settings')

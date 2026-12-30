@@ -49,14 +49,15 @@ it('桌面预览与确认不能触发信号、改变已播版本、时钟或静�
   ]) expect(() => checkPreviewUnchanged(state, { ...state, ...change })).toThrow()
 })
 
-it('BP 起播回执必须来自同场本次输出，拒绝别的信号、播出版本、回退目标或播放轮次', () => {
-  const original = { ...after, live: { ...after.live, eventId: 'cup', bpPlayback: { runId: 3 } } }
+it.each([false, true])('对阵可见性为 %s 时，BP 起播须核对前态、同场、信号、版本、回退目标和播放轮次', visible => {
+  const original = { ...after, live: { ...after.live, visible, eventId: 'cup', bpPlayback: { runId: 3 } } }
   const live = {
-    ...original.live, template: 'bp', revision: 5, bp: { maps: Array(7).fill({}) },
+    ...original.live, visible: true, template: 'bp', revision: 5, bp: { maps: Array(7).fill({}) },
     bpPlayback: { phase: 'intro', playing: true, revealedCount: 0, runId: 4 },
   }
   const accepted = { signal: 9, previous: 4, live, receipt: { signal: 9, revision: 5 } }
-  expect(() => checkBpAction(original, accepted)).not.toThrow()
+  expect(() => checkBpAction(original, accepted, visible)).not.toThrow()
+  expect(() => checkBpAction(original, accepted, !visible)).toThrow(/BP 回执/)
   for (const change of [
     { signal: 10, receipt: { signal: 10, revision: 5 } }, { previous: 3 },
     { receipt: { signal: 8, revision: 5 } }, { receipt: { signal: 9, revision: 4 } },
@@ -65,5 +66,5 @@ it('BP 起播回执必须来自同场本次输出，拒绝别的信号、播出�
     { live: { ...live, bp: { maps: [] } } }, { live: { ...live, visible: false } },
     { live: { ...live, bpPlayback: { ...live.bpPlayback, runId: 3 } } },
     { live: { ...live, bpPlayback: { ...live.bpPlayback, phase: 'matchup' } } },
-  ]) expect(() => checkBpAction(original, { ...accepted, ...change })).toThrow(/BP 回执/)
+  ]) expect(() => checkBpAction(original, { ...accepted, ...change }, visible)).toThrow(/BP 回执/)
 })

@@ -119,3 +119,40 @@ it('仅同一草稿和场景复用监看投影，换场景、换草稿或更新�
   expect(preview({ ...state, studio, studioRevision: 5 }, 'today').season).toContain('其他赛事')
   expect(preview(state, 'matchup')).toEqual(first)
 })
+
+it('S15 公告选择在 S16 主台与迷你台统一监看中场，空赛程仍监看开场', () => {
+  const source = fixture()
+  const { brand } = matchProfile(source.studio)
+  brand.s16 = false
+  expect(monitorScene(source, 'announcement')).toBe('announcement')
+  brand.s16 = true
+  expect(monitorScene(source, 'announcement')).toBe('break')
+  expect(monitorScene(miniSnapshot(source), 'announcement')).toBe('break')
+  activeEvent(source.studio.book).matches = []
+  expect(monitorScene(source, 'announcement')).toBe('opening')
+})
+
+it('S16 预览、监看和草稿导出使用同一张中场底图，不改当前输出和替换图', () => {
+  const s = fixture()
+  const p = matchProfile(s.studio)
+  p.brand.s16 = true
+  p.brand.print = { poster: '仰望', breakArt: '/assets/replacement.png', mark: '/assets/mark.png' }
+  const before = structuredClone(s)
+  const preview = monitorPreview()
+  for (const [key, name] of [['lookback', '回望'], ['upward', '仰望'], ['rally', '集结']]) {
+    const draft = scene(s.studio, s.draft, key)
+    expect(draft.template).toBe('holding')
+    expect(draft.brand.print?.poster).toBe(name)
+    expect(draft.brand.print?.mark).toBe('/assets/mark.png')
+    expect(draft.brand.print?.breakArt).toBe(key === 'upward' ? '/assets/replacement.png' : undefined)
+    expect(monitorScene(s, key)).toBe(key)
+    expect(preview({ ...s, studioRevision: s.revision }, key)).toEqual(draft)
+    expect(captureSnapshot(s, 'draft-' + key).data).toEqual(draft)
+    expect(captureSnapshot(s, 'live').data).toEqual(before.live)
+  }
+  expect(scene(s.studio, s.draft, 'break')).toEqual(scene(s.studio, s.draft, 'upward'))
+  expect(s).toStrictEqual(before)
+  p.brand.s16 = false
+  expect(monitorScene(s, 'rally')).toBe('break')
+  expect(scene(s.studio, s.draft, 'rally')).toEqual(scene(s.studio, s.draft, 'break'))
+})

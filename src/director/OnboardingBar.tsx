@@ -12,7 +12,8 @@ type CopyState = 'idle' | 'copied' | 'failed'
 type Props = {
   s: Snapshot
   c: Control
-  onAddMatch: () => void
+  addressVisible?: boolean
+  onAddMatch?: () => void
   onImportSchedule: () => void
 }
 
@@ -35,7 +36,7 @@ function writeFlag(area: 'local' | 'session', key: string, value: boolean) {
   }
 }
 
-export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
+export function OnboardingBar({ s, c, onAddMatch, onImportSchedule, addressVisible }: Props) {
   const [dismissed, setDismissed] = useState(() => readFlag('local', DISMISS_KEY))
   const [airedOnce, setAiredOnce] = useState(() => readFlag('session', AIRED_KEY))
   const [copyState, setCopyState] = useState<CopyState>('idle')
@@ -71,18 +72,8 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
   }
 
   async function copyOutputAddress() {
-    if (!outputUrl) {
-      c.notify('等待本机服务就绪后获取源地址')
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(outputUrl)
-      setCopyState('copied')
-      c.notify('已复制 OBS 来源地址')
-    } catch {
-      setCopyState('failed')
-      c.notify('剪贴板不可用，请到「设置 → 开播连接」手动复制')
-    }
+    const copied = await c.copyOutput()
+    setCopyState(copied ? 'copied' : 'failed')
     window.clearTimeout(copyTimer.current)
     copyTimer.current = window.setTimeout(() => setCopyState('idle'), 2600)
   }
@@ -90,10 +81,10 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
   if (dismissed) {
     return (
       <div className="onboarding-reopen">
-        {!hasMatch && (
+        {!hasMatch && onAddMatch && (
           <>
-            <button type="button" onClick={onImportSchedule}>导赛程</button>
-            <button type="button" onClick={onAddMatch}>+ 临时场</button>
+            <button type="button" onClick={onImportSchedule}>导入赛程</button>
+            <button type="button" onClick={onAddMatch}>增加场次</button>
           </>
         )}
         <button type="button" onClick={reopen}>
@@ -136,17 +127,17 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
           <div className="onboarding-copy">
             <div className="onboarding-title">
               <b>建一场对阵</b>
-              {!hasMatch && (
+              {!hasMatch && onAddMatch && (
                 <span className="onboarding-actions">
                   <button
                     type="button"
                     className={current === 1 ? 'primary' : undefined}
                     onClick={onImportSchedule}
                   >
-                    导赛程
+                    导入赛程
                   </button>
                   <button type="button" onClick={onAddMatch}>
-                    + 临时场
+                    增加场次
                   </button>
                 </span>
               )}
@@ -166,7 +157,7 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
           <div className="onboarding-copy">
             <div className="onboarding-title">
               <b>接入 OBS 来源</b>
-              {!obsConnected && (
+              {!obsConnected && !addressVisible && (
                 <button
                   type="button"
                   className={current === 2 ? 'primary' : undefined}
@@ -206,7 +197,7 @@ export function OnboardingBar({ s, c, onAddMatch, onImportSchedule }: Props) {
                     ? '已确认输出，请在 OBS 核对画面和音轨'
                     : '已触发输出，等待输出页回执并核对 OBS'
                   : '本次已试播'
-                : '点右侧「输出」试播，再到 OBS 核对画面和音轨'}
+                : '点模板只换预览，看好后点「输出」。'}
             </p>
           </div>
         </li>

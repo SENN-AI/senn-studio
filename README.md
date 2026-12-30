@@ -4,9 +4,9 @@
 
 SENN Studio 是一款电竞赛事导播台，通过一个 OBS 浏览器来源播出画面和声音。导播台内的预览始终静音，编辑草稿不会改变正在播出的版本。
 
-**当前源码 v1.0.2** · [最新安装包与 SHA-256](https://github.com/SENN-AI/senn-studio/releases/latest) · [更新记录](CHANGELOG.md) · [发布门槛](docs/v1-execution.md)
+**当前源码 v1.1.0** · [最新安装包与 SHA-256](https://github.com/SENN-AI/senn-studio/releases/latest) · [更新记录](CHANGELOG.md) · [发布门槛](docs/v1-execution.md)
 
-[正式版 v1.0.1](https://github.com/SENN-AI/senn-studio/releases/tag/v1.0.1) 于 2026-12-28 发布。Windows 解包版进程组工作集超标，发布时仍[缺少安装版实机内存、8 小时稳定性和真实 OBS 试录结果](CHANGELOG.md)。
+[正式版 v1.0.2](https://github.com/SENN-AI/senn-studio/releases/tag/v1.0.2) 于 2026-12-29 发布。S16 单工作台目前为候选版，验收进度见[更新记录](CHANGELOG.md)。
 
 Windows x64 安装包**未签名**，运行前请[核对 SHA-256](docs/operator/QUICK_START.md#赛前准备)。已有工作库请先[停播、备份并从托盘退出](docs/operator/QUICK_START.md#收工更新和回退)。
 
@@ -21,23 +21,23 @@ Windows x64 安装包**未签名**，运行前请[核对 SHA-256](docs/operator/
 ## 第一次使用
 
 1. 将程序与资料分开安装。RC5 的「CSPL 导播台」已更名为「SENN Studio」，程序文件仍为 `CSPL-Director.exe`，默认工作库路径不变。日常导播可离线进行。
-2. 点「导赛程」，粘贴[当天对阵与时间](docs/operator/QUICK_START.md#赛前准备)，检查后合并。只播一场可在「赛程」选「+ 临时场」。
+2. 点「导入赛程」，粘贴[当天对阵与时间](docs/operator/QUICK_START.md#赛前准备)，检查后合并。只播一场可在直播台左栏点「增加场次」。
 3. 在「设置 → 开播连接」点「复制源地址」（默认 `http://127.0.0.1:3190/render/live`），按[接入 OBS](docs/operator/QUICK_START.md#接入-obs)设置 1920 × 1080、60 FPS 和音频。
-4. 预览「对阵」，核对场次后点「输出 · 对阵」。若提示动作已重新编排，核对执行步骤，目标不符就点「取消」。在 OBS 短录并回放检查画面、声音和录制轨道。收工时从托盘退出。
+4. 预览「对阵」，核对左侧预览后点「输出」。遇到确认提示先核对场次与素材，有误就点「取消」。在 OBS 短录并回放检查画面、声音和录制轨道。收工时从托盘退出。
 
 ## 日常操作
 
-以下说明适用于当前源码。旧版按钮位置见[正式版 v1.0.1 导播指南](https://github.com/SENN-AI/senn-studio/blob/v1.0.1/docs/operator/QUICK_START.md)或[正式版 v1.0.0 导播指南](https://github.com/SENN-AI/senn-studio/blob/v1.0.0/docs/operator/QUICK_START.md)。
+以下说明适用于当前源码。旧版按钮位置见[正式版 v1.0.2 导播指南](https://github.com/SENN-AI/senn-studio/blob/v1.0.2/docs/operator/QUICK_START.md)、[正式版 v1.0.1 导播指南](https://github.com/SENN-AI/senn-studio/blob/v1.0.1/docs/operator/QUICK_START.md)或[正式版 v1.0.0 导播指南](https://github.com/SENN-AI/senn-studio/blob/v1.0.0/docs/operator/QUICK_START.md)。
 
-点主台右上角的太阳或月亮切换深浅外观。独立编辑窗和迷你台同步切换，OBS 不受影响。
+点主台右上角的太阳或月亮切换深浅外观。OBS 不受影响。
 
 | 入口 | 用法 |
 | --- | --- |
-| 直播台 | 左侧选场和预览，右侧核对待输出场次、导在播图、回退上版、计时、混音。点「画面对比」并排核对预览与在播版本。「输出」和「直接切画」都可能执行编排。只想[恢复隐藏的画面](docs/operator/QUICK_START.md#恢复隐藏的画面)时，优先用右侧的「显示对阵」等显示按钮。误播立即点「急停」 |
-| 赛程 | 选择赛季、七图池和战队。可在主台或「独立窗口」切换标签、粘贴 BP。切换标签只更换编辑对象，点「设为本场」会切换准备场次，保留在播画面 |
+| 直播台 | 每天最多 4 场。左栏点场次、右侧点模板只改变预览。核对双画面后点「输出」。需要让 OBS 显示游戏时点「隐藏画面」，视频声随画面停，音乐与混音设置保留。误播时用「急停」 |
+| 直播台左栏 | 选择比赛日和场次，「编辑场次」修改资料。导入赛程和 BP 前先核对日期与对象。当天满 4 场后不可再加，跨日分别计数 |
+| 混音 | 下方常驻六路。选歌后点该路「播放」，换视频先看左侧预览，再点「输出」。音量与静音独立控制 |
 | 素材 | 维护战队、别名、地图和播放列表。已上传的音乐和视频可跨赛事复用 |
-| 迷你台 | 从主台右上角打开，默认置顶。可进游戏、切中场、播暂停曲或胜局曲、隐藏画面和急停。点「展开主台」返回 |
-| 设置 | 开播连接（OBS、动作编排与手机遥控）、外观与包装、高级（直接切画排序、快捷键与 Stream Deck）、资料与版本（备份、更新与日志） |
+| 设置 | 开播连接（OBS、动作编排与手机遥控）、外观与包装（[切换 S15 / S16 白橙丝印](docs/operator/QUICK_START.md#赛前准备)）、赛事设置、新建赛事、复制配置、开播引导、导出预览图、高级（快捷键与 Stream Deck）、资料与版本（备份、更新与日志） |
 
 ## 资料与安全
 

@@ -64,6 +64,9 @@ import '@fontsource/barlow-condensed/latin-800.css';
 import '@fontsource-variable/noto-sans-sc/wght.css';
 import { useHoldingSeconds } from './shared/use-holding-seconds';
 import './styles.css';
+import { teamLabel } from './season/model';
+import { Mark, PrintVeto, useFit } from './s16/PrintGraphic';
+import { PosterBoard } from './s16/PosterBoard';
 import './today-layout.css';
 import './motion.css';
 
@@ -79,7 +82,7 @@ const workflowTemplates: TemplateName[] = ['today', 'matchup', 'bp', 'holding'];
 const templateDescriptions: Record<TemplateName, string> = { today: '当天 1–4 场比赛', matchup: '双方、时间与赛制', bp: '禁选地图与阵营', holding: '中场视频与计时' };
 
 const seasonContext=createContext('CSPL S15');
-type RenderData = GraphicDraft & {
+export type RenderData = GraphicDraft & {
  brand?:Brand; card?:Card;
   revision?: number;
   visible?: boolean;
@@ -1182,6 +1185,7 @@ export function GraphicRenderer({ data, visible, capture = false, preview = fals
   const brand=data.brand;
   const graphic = !visible
     ? <div className="off-air" />
+    : brand?.s16 && (data.card || data.template === 'holding') ? <HoldingGraphic data={data} enableVideo={false} videoMuted />
     : data.card && brand ? <div className="graphic event-card"><div className="bp-backdrop" /><div className="event-copy">{brand.logo&&<img src={brand.logo}/>}<small>///　{data.season}</small><h1>{brand[data.card]}</h1><b>{data.dayLabel}</b></div></div>
     : data.template === 'matchup'
       ? <MatchupGraphic data={data} />
@@ -1190,6 +1194,7 @@ export function GraphicRenderer({ data, visible, capture = false, preview = fals
         : data.template === 'holding'
           ? <HoldingGraphic data={data} enableVideo={!capture} videoMuted={preview || !data.holding.videoAudioEnabled} />
           : <TodayGraphic data={data} />;
+  if (brand?.s16) return <seasonContext.Provider value={data.season ?? ''}><div className="air-stage ink-screen">{graphic}</div></seasonContext.Provider>;
   if(brand)return <seasonContext.Provider value={data.season ?? ''}><div className={brand.custom?'air-stage custom-brand':'air-stage'} style={{'--orange':brand.accent,'--event-art':brand.background?'url('+JSON.stringify(brand.background)+')':'none'} as CSSProperties}>{graphic}{visible&&brand.logo&&!data.card&&<img className="event-logo" src={brand.logo} alt=""/>}</div></seasonContext.Provider>
   return <>{import.meta.env.MODE === 'legacy' && data.template === 'bp' && !capture && !preview && <BpAudioPlayer bp={data.bp} playback={data.bpPlayback ?? createDefaultBpPlayback()} active={visible} />}{graphic}</>;
 }
@@ -1210,9 +1215,15 @@ export function PreviewFrame({ data }: { data: RenderData }) {
 }
 
 function Shield({ logo, className = '' }: { logo?: string; className?: string }) { return logo ? <img className={`team-logo ${className}`} src={logo} alt="" /> : <span className={`shield ${className}`}><span /></span>; }
-function TeamName({ name }: { name: string }) { const lengthClass = name.length > 18 ? 'is-long' : name.length > 12 ? 'is-medium' : ''; return <strong className={`team-name ${lengthClass}`}>{name}</strong>; }
+function TeamName({ name, fit }: { name: string; fit?: boolean }) { const lengthClass = name.length > 18 ? 'is-long' : name.length > 12 ? 'is-medium' : ''; return <strong data-fit={fit ? 'teams' : undefined} className={`team-name ${lengthClass}`}>{name}</strong>; }
 function todayTeamNameClass(name: string) { return name.length > 14 ? 'is-long' : name.length > 8 ? 'is-medium' : ''; }
-function TeamPair({ item, large = false }: { item: Match; large?: boolean }) { return <><div className={`team-block ${large ? 'large' : ''}`}><Shield logo={item.teamA.logo} /><TeamName name={item.teamA.name} /></div><div className="versus">VS</div><div className={`team-block ${large ? 'large' : ''}`}><Shield logo={item.teamB.logo} /><TeamName name={item.teamB.name} /></div></>; }
+function TeamPair({ item, large = false, print }: { item: Match; large?: boolean; print?: boolean }) {
+  const team = (side: Team, opponent: Team) => <div className={`team-block ${large ? 'large' : ''}`}>
+    <Shield logo={side.logo} />
+    <TeamName name={print ? teamLabel(side, opponent) : side.name} fit={print} />
+  </div>;
+  return <>{team(item.teamA, item.teamB)}<div className="versus">VS</div>{team(item.teamB, item.teamA)}</>;
+}
 
 function BpAudioPlayer({ bp, playback, active }: { bp: BpConfig; playback: BpPlayback; active: boolean }) {
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -1398,9 +1409,45 @@ function AudioCuePlayer({ audioCues }: { audioCues: AudioCueState }) {
   return <audio className="audio-cue-player" ref={audioRef} preload="auto" loop={false} aria-hidden="true" />;
 }
 
-function TodayGraphic({ data }: { data: GraphicDraft & { revision?: number } }) { return <div className="graphic today-screen"><GraphicHeader title="赛程预告" english="SCHEDULE PREVIEW" /><div className={`today-cards count-${activeTodayMatches(data).length}`}>{activeTodayMatches(data).map((item, index) => <div className="today-card" key={item.id}><div className="card-kicker">MATCH 0{index + 1}<span className={item.status === 'live' ? 'card-live' : ''}>{item.status === 'live' ? 'LIVE' : ''}</span></div><div className="match-time">{item.time}</div><div className="start-label">{item.status === 'live' ? 'IN PROGRESS' : 'START'}</div><div className="card-teams"><Shield logo={item.teamA.logo} /><span className={todayTeamNameClass(item.teamA.name)}>{item.teamA.name}</span><b>VS</b><Shield logo={item.teamB.logo} /><span className={todayTeamNameClass(item.teamB.name)}>{item.teamB.name}</span></div><i className="orange-line" /></div>)}</div><FrameFooter /></div>; }
-function MatchupScene({ item }: { item: Match }) { return <div className="matchup-scene"><div className="matchup-heading"><span className="eyebrow">{useContext(seasonContext)}</span><h2>本场对阵</h2><span className="subline">{useContext(seasonContext)}</span></div><div className="matchup-body"><TeamPair item={item} large /></div><div className="matchup-meta"><span>比赛时间</span><strong>{item.time || "即将开始"}</strong><b>{item.bestOf}</b><small>BEST OF {item.bestOf.replace('BO', '')}</small></div><div className="orange-slasher" /></div>; }
-function MatchupGraphic({ data }: { data: GraphicDraft & { revision?: number } }) { return <div className="graphic matchup-screen"><div className="bp-backdrop" aria-hidden="true" /><MatchupScene item={data.match} /><FrameFooter /></div>; }
+function TodayGraphic({ data }: { data: RenderData }) {
+  const matches = activeTodayMatches(data);
+  const print = data.brand?.s16;
+  const fit = useFit(print ? JSON.stringify(matches) : '');
+  return <div className="graphic today-screen" ref={print ? fit : undefined}>
+    <GraphicHeader title="赛程预告" english="SCHEDULE PREVIEW" />
+    {print && <Mark art={data.brand?.print ?? {}} />}
+    <div className={`today-cards count-${matches.length}`}>
+      {matches.map((item, index) => <div className="today-card" key={item.id}>
+        <div className="card-kicker">MATCH 0{index + 1}<span className={item.status === 'live' ? 'card-live' : ''}>{item.status === 'live' ? 'LIVE' : ''}</span></div>
+        <div className="match-time">{item.time}</div>
+        <div className="start-label">{item.status === 'live' ? 'IN PROGRESS' : 'START'}</div>
+        <div className="card-teams">
+          <Shield logo={item.teamA.logo} />
+          <span data-fit={print ? item.id : undefined} className={todayTeamNameClass(item.teamA.name)}>{print ? teamLabel(item.teamA, item.teamB) : item.teamA.name}</span>
+          <b>VS</b>
+          <Shield logo={item.teamB.logo} />
+          <span data-fit={print ? item.id : undefined} className={todayTeamNameClass(item.teamB.name)}>{print ? teamLabel(item.teamB, item.teamA) : item.teamB.name}</span>
+        </div>
+        <i className="orange-line" />
+      </div>)}
+    </div>
+    <FrameFooter />
+  </div>;
+}
+function MatchupScene({ item, brand }: { item: Match; brand?: Brand }) {
+  const season = useContext(seasonContext);
+  const fit = useFit(brand?.s16 ? JSON.stringify(item) : '');
+  return <div className="matchup-scene" ref={brand?.s16 ? fit : undefined}>
+    <div className="matchup-heading">
+      {brand?.s16 ? <Mark art={brand.print ?? {}} /> : <span className="eyebrow">{season}</span>}
+      <h2>本场对阵</h2><span className="subline">{season}</span>
+    </div>
+    <div className="matchup-body"><TeamPair item={item} large print={brand?.s16} /></div>
+    <div className="matchup-meta"><span>比赛时间</span><strong>{item.time || "即将开始"}</strong><b>{item.bestOf}</b><small>BEST OF {item.bestOf.replace('BO', '')}</small></div>
+    <div className="orange-slasher" />
+  </div>;
+}
+function MatchupGraphic({ data }: { data: RenderData }) { return <div className="graphic matchup-screen"><div className="bp-backdrop" aria-hidden="true" /><MatchupScene item={data.match} brand={data.brand} /><FrameFooter /></div>; }
 function BpIntroLockup({ mode }: { mode: BpConfig['mode'] }) {
   return <div className="bp-intro-screen">
     <div className="bp-intro-watermark" aria-hidden="true">BP</div>
@@ -1420,6 +1467,7 @@ function BpIntroLockup({ mode }: { mode: BpConfig['mode'] }) {
   </div>;
 }
 function BpGraphic({ data }: { data: RenderData }) {
+  if (data.brand?.s16) return <PrintVeto data={data} brand={data.brand} finale={<MatchupScene item={data.match} brand={data.brand} />} />;
   const cards = deriveBpCards(data.bp);
   const playback = data.bpPlayback ?? { ...createDefaultBpPlayback(), phase: 'complete', revealedCount: 7 };
   const currentIndex = playback.animateIndex ?? -1;
@@ -1540,6 +1588,8 @@ function HoldingGraphic({ data, enableVideo, videoMuted }: { data: RenderData; e
   const matches = data.holding.matches.slice(0, data.holding.matchCount);
   const custom = data.brand?.custom;
   const season = useContext(seasonContext);
+  if (data.brand?.s16) return <PosterBoard data={data} complete={countdown.status === 'complete'}
+    time={!remainingSeconds && countdown.status === 'idle' ? '∞' : formatCountdown(remainingSeconds)} />;
   const eventTitle = custom && season.trim() === 'CSPL S15' ? '' : season;
   const announcements = data.holding.announcements.map((item) => item.trim())
     .filter(item => item && !(custom && item === '感谢观看 CSPL S15'));

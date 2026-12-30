@@ -1,0 +1,204 @@
+/* Only the active work area participates in layout. Keep editors mounted for unsaved-data guards. */
+.director .settings [hidden] { display: none; }
+.director .panel-choices button[aria-pressed=true] {
+  background: var(--pressed);
+  color: var(--accent);
+  border-color: currentColor;
+}
+.director .settings .panel-choices { gap: 6px; margin-block: 6px; }
+.director .settings .brand-settings { padding: 0; }
+.brand-settings > select { margin: 6px 12px 8px 0; }
+.brand-settings .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.brand-settings .inline, .brand-settings .fields { gap: 8px; }
+.brand-settings .fields > label:has(textarea) { grid-column: span 2; }
+.brand-settings .fields > .inline { margin: 0; }
+.brand-settings .fields select { width: 100%; min-width: 0; }
+.brand-settings .asset-pick { padding: 5px; min-height: 56px; }
+.brand-settings .inline > .asset-pick { flex: 1 1 240px; min-width: 0; }
+.brand-settings .print-art { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.brand-settings .print-art .asset-pick { display: grid; grid-template-columns: 48px 1fr; }
+.brand-settings .print-art input { grid-column: 1 / -1; }
+.director .library .asset-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.director .library .asset-list > div { padding: 3px 0; }
+.director .library .asset-list button:first-child { padding: 4px; gap: 2px 10px; }
+.director .library .asset-thumb { width: 46px; height: 44px; }
+.library .range-picker { max-width: 33%; }
+.library .cspl-media-panel:has(.media-advanced[open]) > :is(.media-files, .range-picker, .cspl-media-list, .cspl-media-empty) {
+  display: none;
+}
+.library .cspl-media-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.library .cspl-media-panel > * { grid-column: 1 / -1; }
+.library .cspl-media-panel > .range-picker { grid-column: 1; max-width: 100%; }
+.library .cspl-media-panel:has(> .range-picker) .media-advanced:not([open]) {
+  grid-column: 2;
+  grid-row: 5;
+}
+.library .cspl-media-panel:has(.cspl-media-warning) .media-advanced:not([open]) { grid-row: 6; }
+.library .media-files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.library .media-files > :last-child { flex: 1; }
+.library .cspl-media-row { padding: 6px 0; }
+.library .cspl-media-edit { padding: 4px; margin-top: 4px; }
+.library .cspl-media-edit > label { flex: 1 1 120px; min-width: 0; }
+.library .cspl-media-edit > label input { min-width: 0; width: 100%; }
+.library .cspl-media-edit .cspl-media-line input[type=range] { width: 90px; }
+.library .cspl-media-edit > .cspl-media-line { flex-wrap: nowrap; }
+.library .cspl-media-panel .media-advanced { margin: 0; padding: 0; }
+.library .cspl-media-panel .media-advanced summary { padding-block: 4px; }
+.library .cspl-media-advanced-body .cspl-media-field { flex: none; white-space: nowrap; }
+.library .cspl-media-advanced-body .cspl-media-field:has(input[type=number]) { flex-wrap: nowrap; }
+@media (max-width: 1150px) {
+  .library .cspl-media-advanced-body:has(> label:nth-of-type(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .library .cspl-media-advanced-body .cspl-media-hint { grid-column: 1 / -1; }
+}
+.dialog.ss-panel .merge-counts { display: flex; flex-wrap: wrap; gap: 3px 12px; }
+
+.director .schedule-editor .match-history { margin: 5px 0 0; padding: 4px 10px; }
+.schedule-editor .match-history select { flex: 1; min-width: 0; }
+.schedule-editor #match-editor:has(.match-history[open]) > .ss-editor { display: none; }
+.director .schedule-editor .ss-tabbar [role=tab] { gap: 4px; padding-inline: 4px; }
+.director .schedule-editor .ss-tab .fixture-heading { gap: 3px; }
+.director .schedule-editor .ss-tab .fixture-heading span { flex: 0 1 auto; }
+.director .dialog.ss-panel .ss-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+.dialog.ss-panel .ss-bar > .range-picker { flex: 1; width: auto; max-width: 100%; }
+.dialog.ss-panel [data-entry=event] .ss-bar > .range-picker { flex: 0 1 126px; }
+.dialog.ss-panel [data-entry=event] :is(.ss-fields,.ss-options) { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 4px 8px; }
+.dialog.ss-panel .ss-options label { min-height: 30px; padding: 3px 6px; }
+.director .dialog.ss-panel .ss-split .ss-fields:has(input[type=file]) { grid-template-columns: minmax(135px, .8fr) minmax(0,1.2fr); }
+.dialog.ss-panel .ss-diffs li { padding-block: 5px; gap: 4px; }
+.dialog.ss-panel .ss-split pre { white-space: pre-wrap; font-size: 12px; }
+.dialog.ss-panel .ss-split ol { padding-left: 22px; }
+@media (max-height: 699px), (max-width: 1150px) {
+  .director .ticket-page { --page-head: 42px; }
+  .director .ticket-page .page-content { padding-block: 6px; }
+  .director .ticket-page .page-title { min-height: 40px; padding-block: 4px; margin-bottom: 6px; }
+  .director .ticket-page .page-title h2 { font-size: 20px; }
+  .director .ticket-page :is(button, select, input:not([type=checkbox],[type=range],[type=color],[type=file])) {
+    min-height: 30px; padding-block: 4px; font-size: 13px;
+  }
+  .director .ticket-page .inline { margin-block: 5px; }
+  .director .ticket-page .fields { gap: 8px; }
+  .director .ticket-page .fields label { gap: 3px; }
+  .director .ticket-page .editor { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 8px; }
+  .director .ticket-page .editor .asset-pick { grid-column: span 2; min-height: 56px; padding: 4px; }
+  .director .library .cspl-media-panel, .library .cspl-media-line { gap: 5px; }
+  .director .library .cspl-media-panel { padding: 0; }
+  .director .library .cspl-media-panel :is(button,select,input:not([type=range])) {
+    min-height: 29px; padding: 3px 7px;
+  }
+  .director .library .cspl-media-panel .cspl-media-field { flex-wrap: nowrap; gap: 5px; }
+  .director .library .cspl-media-panel .cspl-media-field input { width: 85px; min-width: 0; }
+  .director .library .cspl-media-panel .cspl-media-edit input[type=range] { width: 74px; }
+  .director .library .cspl-media-panel .cspl-media-tabs { padding: 2px; }
+  .director .library .cspl-media-panel .cspl-media-tabs button { flex: auto; }
+  .director .library .cspl-media-panel .cspl-media-row { padding-block: 3px; }
+  .director .settings .page-content :is(p,h3) { margin-block: 6px; }
+  .director .settings .page-content details { padding: 6px; margin-block: 4px; }
+  .director .settings .page-content details summary { padding: 3px; font-size: 14px; }
+  .director .settings .page-content .checks { grid-template-columns: 1fr 1fr; gap: 4px; }
+  .director .settings .brand-settings .inline { margin-block: 4px; }
+  .director .settings .brand-settings .fields textarea { height: 68px; }
+  .director .settings .brand-settings > select { margin-block: 3px; }
+  .director .settings .brand-settings .asset-pick img { height: 34px; }
+  .director .settings .brand-settings .fields .asset-pick { display: flex; align-items: center; }
+  .director .settings .brand-settings .fields .asset-pick input { flex: 1; }
+}
+@media (max-height: 680px) {
+  .director .dialog.ss-panel { padding: 6px; }
+  .dialog.ss-panel .ss-surface { padding: 6px; gap: 6px; }
+  .dialog.ss-panel .ss-surface > .ss-bar:first-child { position: static; margin: 0; padding: 0; }
+  .dialog.ss-panel :is(input:not([type=checkbox]),select,button) { min-height: 30px; padding: 4px 7px; font-size: 13px; }
+  .dialog.ss-panel .ss-split { gap: 12px; }
+  .dialog.ss-panel .ss-split .ss-stack { gap: 5px; }
+  .dialog.ss-panel .ss-split label { gap: 2px; }
+  .dialog.ss-panel .ss-split textarea { min-height: 60px; height: clamp(94px, 24vh, 156px); }
+  .dialog.ss-panel .ss-split:has(details[open]) textarea { height: 60px; }
+  .dialog.ss-panel [data-entry=bp] .ss-split textarea { height: min(38vh, 204px); }
+  .dialog.ss-panel .ss-split small { line-height: 1.35; }
+  .dialog.ss-panel [data-entry=bp] ol { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 3px 20px; }
+  .dialog.ss-panel [data-entry=bp] ol li { font-size: 13px; }
+}
+.director .schedule-editor .ss-tab { padding-inline: 0; }
+.director .schedule-editor .ss-tab [role=tab] { padding-inline: 3px; gap: 3px; }
+.director .schedule-editor .ss-tab [role=tab] .fixture-heading {
+  grid-template-columns: minmax(0, auto) max-content minmax(0, auto);
+  gap: 2px;
+  max-width: none;
+}
+.director .schedule-editor .ss-tab .ss-close { min-width: 28px; width: 28px; }
+.library .cspl-media-edit :is(.cspl-media-line > span, button) { white-space: nowrap; }
+.library .cspl-media-edit > label { flex: 1 1 95px; }
+.library .cspl-media-panel .cspl-media-edit > label input { flex-basis: 80px; }
+.library .cspl-media-panel .cspl-media-edit > .cspl-media-line { flex: 0 1 auto; }
+.settings .bcast-panel > select { margin-bottom: 8px; }
+.settings .bcast-panel .broadcast-advanced, .settings .bcast-panel .bcast-section,
+.settings .bcast-panel .bcast-target { border: 0; padding: 0; margin: 0; }
+.settings .bcast-panel .bcast-step .range-picker { max-width: 54%; }
+.settings .bcast-panel .range-picker { max-width: 80%; }
+.settings .bcast-panel .bcast-step .bcast-fields { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+@media (max-height: 699px), (max-width: 1150px) {
+  .director .settings .page-content .bcast-panel { padding: 4px; }
+  .director .settings .bcast-panel > select { margin-bottom: 4px; }
+  .director .settings .bcast-panel :is(.bcast-stack,.bcast-step,.bcast-fields,.bcast-row) { gap: 4px; }
+  .director .settings .bcast-panel .bcast-step { padding: 3px 6px; }
+  .director .settings .bcast-panel .bcast-step .bcast-row { justify-content: end; }
+  .director .settings .bcast-panel .bcast-step .bcast-row strong { margin-right: auto; }
+  .director .settings .bcast-panel p { margin: 0; }
+  .director .settings .bcast-panel label { gap: 2px; }
+  .director .settings .bcast-panel label:not(.bcast-fields label, .bcast-toggle) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .director .settings .bcast-panel label:not(.bcast-fields label) > :is(input:not([type=checkbox]),select) { flex: 1; }
+  .director .settings .bcast-panel .bcast-row > label.bcast-grow { flex-basis: 240px; }
+  .director .settings .bcast-panel .bcast-step input { max-width: 100%; }
+  .director .settings .page-content .bcast-panel :is(button, input:not([type=checkbox]), select) {
+    min-height: 28px;
+    padding-block: 3px;
+    line-height: 1.3;
+  }
+}
+.director .schedule-editor .ss-editor .page-title { margin-inline: 0; }
+.dialog.ss-panel [data-entry=bp] .ss-split textarea { line-height: 1.25; padding: 4px 6px; font-size: 13px; }
+@media (max-height: 540px) {
+  .director .settings .page-content #setting-0 { margin-block: 0 4px; padding-block: 0; min-height: 36px; }
+  .director .settings #setting-0 .panel-choices { margin: 0; }
+  .director .settings .page-content .bcast-panel { padding: 3px; }
+  .director .settings .page-content .bcast-panel .bcast-section { row-gap: 3px; }
+  .director .settings .settings-checks details > summary { margin-bottom: 4px; }
+  .director .settings .settings-checks .checks { margin-block: 4px; }
+  .director .settings .settings-checks .checks span { padding-block: 2px; }
+  .director .settings .settings-checks .inline:empty { display: none; }
+  .director .settings .onboarding-bar { padding: 4px; gap: 4px; }
+  .director .settings .onboarding-step { padding: 4px; gap: 4px; }
+  .director .settings .onboarding-step p { margin: 0; }
+}
+@media (max-height: 620px) {
+  .settings #setting-6 .remote-access svg { width: 140px; height: 140px; }
+  .settings #setting-6 .remote-access { flex-wrap: nowrap; gap: 10px; }
+  .settings #setting-6 .remote-access > div { flex: 1; }
+  .settings #setting-6 .remote-access strong { font-size: 25px; }
+  .settings #setting-6 .remote-scope { margin-top: 4px; padding-block: 4px; }
+}
+.settings .remote-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.settings .remote-grid[data-approved=true] .remote-access { grid-column: span 2; }
+.settings .remote-grid .remote-access { align-self: start; }
+.settings .remote-grid .remote-access > div { flex: 1 1 140px; }
+.settings .remote-grid .remote-notes strong { color: var(--warning); font-size: 13px; }
+.settings .remote-grid .remote-notes select { margin-left: 8px; }
+@media (max-height: 620px) {
+  .director .settings #setting-6 p, .director .settings #setting-6 .inline { margin-block: 3px; }
+  .director .settings #setting-6 .remote-grid { font-size: 13px; line-height: 1.4; gap: 4px 12px; }
+  .director .settings #setting-6 .remote-access small { line-height: 1.4; }
+  .director .settings #setting-6 .remote-access > div { min-width: 0; overflow-wrap: anywhere; }
+}
+.director .text-range { display: flex; align-items: start; gap: 8px; }
+.director .text-range .range-picker { width: auto; max-width: 38%; flex: none; }
+.director .text-range > span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.director .settings #setting-5 pre { margin: 6px 0; }
+.director .settings #setting-5 h3 { display: inline; margin-left: 8px; }
+.director .settings .brand-settings .asset-pick[hidden] { display: none; }

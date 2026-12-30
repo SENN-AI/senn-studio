@@ -1,6 +1,6 @@
 import { parseBpImport, type ImportedBpTeams } from '../shared/bp-import.js';
 import { deriveBpCards, type BpConfig, type LibraryMap, type LibraryState, type Team } from '../shared/state.js';
-import { byName, emptyMatch, eventMaps, keyOf, refreshTeam, sameTeam, setMatch, type SeasonEvent, type SeasonMatch } from './model.js';
+import { dayFull, fullDayMessage, byName, emptyMatch, eventMaps, keyOf, refreshTeam, sameTeam, setMatch, type SeasonEvent, type SeasonMatch } from './model.js';
 import { validPool } from './projection.js';
 
 export type BpPreview = {
@@ -74,6 +74,7 @@ export function previewBp(text: string, event: SeasonEvent, library: LibraryStat
   let target = choice.targetId ? matches.find(m => m.id === choice.targetId)
     : named && candidates.length === 1 ? candidates[0] : undefined;
   if (choice.newMatch) {
+    if (dayFull(event.matches, choice.newMatch.date)) return { ...preview, error: fullDayMessage };
     if (!named || matches.some(m => m.id === choice.newMatch?.id)) return { ...preview, error: '临时场需要两个真实队名和独立编号' };
     target = { ...emptyMatch(choice.newMatch.id, choice.newMatch.date, config.mode, event.defaultStage), temporary: true };
   }

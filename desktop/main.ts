@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, session, Tray, utilityProcess } from 'electron'
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, session, Tray, utilityProcess } from 'electron'
 import fs from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
@@ -34,14 +34,12 @@ const token = randomBytes(32).toString('hex')
 const icon = path.join(__dirname, mac ? 'icon.png' : 'icon.ico')
 const quiet = !!isolated && acceptance
 let main: BrowserWindow | undefined
-let editor: BrowserWindow | undefined
-let mini: BrowserWindow | undefined
 let tray: Tray
 let lifecycle = initialLifecycle
 let libraryId = ''
 let service: Electron.UtilityProcess | undefined
 let prefs: ReturnType<typeof preferences>
-const sleeping = new Map<'main' | 'editor', string>()
+let sleeping: string | undefined
 // A hidden window keeps its marker until it reopens or closes, even if a task prevented sleep.
 // An undefined timer marks only a sleep check interrupted by the exit checks.
 const sleepTimers = new Map<BrowserWindow, ReturnType<typeof setTimeout> | undefined>()
@@ -59,7 +57,7 @@ function log(key: string, params: Record<string, string | number | boolean> = {}
 function activateMain() {
   dispatch('activate')
   if (lifecycle.phase === 'stop-sent' || isQuitting(lifecycle)) return
-  if (lifecycle.service === 'ready' || main) openWindow(false)
+  if (lifecycle.service === 'ready' || main) openWindow()
   else if (lifecycle.service !== 'cold') launch()
 }
 function backgroundNotice() {
@@ -88,7 +86,7 @@ function scheduleSleep(win: BrowserWindow) {
     // A confirmation may have opened and closed while the renderer was saving.
     // Ask again before accepting a session from before that check.
     if (revision !== exitCheckRevision) return scheduleSleep(win)
-    if (win !== mini && session) sleeping.set(win === editor ? 'editor' : 'main', session)
+    if (session) sleeping = session
     win.destroy()
   }, 1400)
   sleepTimers.set(win, timer)
@@ -116,8 +114,8 @@ function hideWindow(win: BrowserWindow) {
   win.hide()
   scheduleSleep(win)
 }
-function openWindow(small: boolean, editing = false, background = false) {
-  const old = small ? mini : editing ? editor : main
+function openWindow(background = false) {
+  const old = main
   if (old && !old.isDestroyed()) {
     clearTimeout(sleepTimers.get(old))
     sleepTimers.delete(old)
@@ -130,26 +128,23 @@ function openWindow(small: boolean, editing = false, background = false) {
     }
     return old
   }
-  const role = editing ? 'editor' : 'main'
-  const mainDesk = !small && !editing
   const appearance = prefs.currentAppearance()
   const win = new BrowserWindow({
-    width: small ? 364 : 1320,
-    height: small ? 370 : editing ? 820 : 788,
-    useContentSize: mainDesk,
-    minWidth: small ? 305 : editing ? 690 : 894,
-    minHeight: small ? 300 : editing ? 480 : 442,
-    title: small ? 'SENN Studio · 迷你台' : 'SENN Studio',
+    width: 1320,
+    height: 788,
+    useContentSize: true,
+    minWidth: 894,
+    minHeight: 442,
+    title: 'SENN Studio',
     show: false,
     enableLargerThanScreen: mac && quiet,
-    alwaysOnTop: small,
     icon,
     backgroundColor: appearance === 'light' ? '#eef1f6' : '#0b0d10',
     autoHideMenuBar: true,
     webPreferences: {
       additionalArguments: [
         '--senn-appearance=' + appearance,
-        ...(!small && sleeping.has(role) ? ['--senn-resume'] : []),
+        ...(sleeping ? ['--senn-resume'] : []),
       ],
       contextIsolation: true,
       nodeIntegration: false,
@@ -158,9 +153,7 @@ function openWindow(small: boolean, editing = false, background = false) {
       preload: path.join(__dirname, 'preload.cjs'),
     },
   })
-  if (small) mini = win
-  else if (editing) editor = win
-  else main = win
+  main = win
   if (background) scheduleSleep(win)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -172,41 +165,32 @@ function openWindow(small: boolean, editing = false, background = false) {
     if (exitPending(lifecycle)) return
     hideWindow(win)
     if (win === main) dispatch('main-closed')
-    // An editor or mini desk can still be opening or minimized. Only its own close releases it.
-    const auxiliaryOpen = [editor, mini].some((w) => w && !w.isDestroyed() && !sleepTimers.has(w))
-    if (shouldQuitIdle(lifecycle, auxiliaryOpen, !!main?.isVisible()))
+    if (shouldQuitIdle(lifecycle, false, !!main?.isVisible()))
       void quit(win, 'idle')
   })
   win.on('closed', () => {
     clearTimeout(sleepTimers.get(win))
     sleepTimers.delete(win)
-    if (win === mini) mini = undefined
-    if (win === editor) editor = undefined
     if (win === main) main = undefined
   })
   win.once('ready-to-show', () => {
     if (!quiet && !background && !sleepTimers.has(win)) win.show()
   })
   win.webContents.on('render-process-gone', (_event, details) => {
-    log('renderer.gone', { reason: details.reason, mini: small })
+    log('renderer.gone', { reason: details.reason })
     if (!isQuitting(lifecycle) && !win.isDestroyed())
       setTimeout(() => {
         if (isQuitting(lifecycle) || win.isDestroyed()) return
-        const reopen = win.isVisible() || (!small && !editing)
         win.destroy()
-        if (small) mini = undefined
-        else if (editing) editor = undefined
-        else main = undefined
-        if (reopen || quiet) openWindow(small, editing)
+        openWindow()
       }, 300)
   })
-  const url = origin + '/studio' + (small ? '?mini=1' : editing ? '?editor=1' : '')
+  const url = origin + '/studio'
   void win.loadURL(url).catch(() => {
     if (!win.isDestroyed() && !isQuitting(lifecycle)) {
       log('renderer.load-failed')
       win.destroy()
-      if (!editing && !small && !editor && !mini)
-        failStudio('无法打开导播台', '请检查安装文件和本机服务后重新启动。')
+      failStudio('无法打开导播台', '请检查安装文件和本机服务后重新启动。')
     }
   })
   return win
@@ -228,20 +212,20 @@ function trigger(action: string) {
   if (isQuitting(lifecycle) || (exitPending(lifecycle) && action !== 'emergency')) return
   if (lifecycle.service !== 'ready') return activateMain()
   if (action === 'emergency') {
-    void post('action', { action }).catch(() => openWindow(false))
-    for (const win of [main, editor, mini]) interruptShortcuts(win)
+    void post('action', { action }).catch(() => openWindow())
+    for (const win of [main]) interruptShortcuts(win)
     return
   }
-  const uncertain = () => request(openWindow(false), 'shortcut-uncertain')
+  const uncertain = () => request(openWindow(), 'shortcut-uncertain')
   // Never queue a broadcast command for a snapshot that hasn't been loaded yet.
   if (!acceptsShortcuts(main)) {
     if (['hide', 'stop', 'mute'].includes(action)) {
       void post('action', { action, payload: { immediateOnly: true } }, (code) => {
-        if (code === 'ACTION_BUSY') void request(openWindow(false), 'shortcut-busy')
-        else if (code === 'REMAPPED') void request(openWindow(false), 'shortcut-remapped')
+        if (code === 'ACTION_BUSY') void request(openWindow(), 'shortcut-busy')
+        else if (code === 'REMAPPED') void request(openWindow(), 'shortcut-remapped')
         else void uncertain()
       }).catch(uncertain)
-    } else void request(openWindow(false), 'shortcut-unavailable')
+    } else void request(openWindow(), 'shortcut-unavailable')
     return
   }
   void request(main, action).then((ok) => {
@@ -254,7 +238,7 @@ async function quit(owner?: BrowserWindow, mode: 'confirm' | 'idle' | 'silent' =
   if (lifecycle.service === 'cold') return
   exitCheckRevision++
   const idle = mode === 'idle'
-  const participants = [main, editor, mini].filter((w): w is BrowserWindow => !!w && !w.isDestroyed())
+  const participants = [main].filter((w): w is BrowserWindow => !!w && !w.isDestroyed())
   let blocked: BrowserWindow | undefined
   const resume = () => {
     for (const win of participants) {
@@ -276,7 +260,7 @@ async function quit(owner?: BrowserWindow, mode: 'confirm' | 'idle' | 'silent' =
       const pending = await Promise.all(participants.map((win) => request(win, 'prepare-exit')))
       discardBp = pending.includes(true)
       const notice = '先保存草稿，再隐藏画面、停止声音和手机遥控，关闭本机服务。'
-      const prompt = owner ?? (main || lifecycle.service === 'ready' ? openWindow(false) : openWindow(!editor, !!editor))
+      const prompt = owner ?? openWindow()
       if (!participants.includes(prompt)) participants.push(prompt)
       const accepted = await request(prompt, {
         title: discardBp ? '放弃未导入的 BP 并退出？' : '退出导播台？',
@@ -294,7 +278,7 @@ async function quit(owner?: BrowserWindow, mode: 'confirm' | 'idle' | 'silent' =
     if (idle && lifecycle.intent !== 'idle-close') return
     blocked = participants.find((_win, i) => !flushed[i])
     if (blocked) throw Error('这个窗口还有未保存内容、未导入的 BP 或上传任务。输入已保留，请先处理。')
-    if (lifecycle.busyTasks || [main, editor, mini].some((win) => win && !participants.includes(win)))
+    if (lifecycle.busyTasks || [main].some((win) => win && !participants.includes(win)))
       throw Error('刚才打开了新窗口或启动了新任务，请先核对后再退出。')
     if (idle && prefs.hasShortcuts()) return backgroundNotice()
     if (!service && mode === 'confirm') {
@@ -307,11 +291,10 @@ async function quit(owner?: BrowserWindow, mode: 'confirm' | 'idle' | 'silent' =
     service.postMessage({ type: 'stop-service', idleOnly: idle })
   } catch (error) {
     dispatch('send-failed')
-    log('desktop.exit-blocked', { editor: !!blocked && blocked === editor, mode })
+    log('desktop.exit-blocked', { blocked: !!blocked, mode })
     resume()
     if (!isQuitting(lifecycle) && mode !== 'silent') {
-      const target = blocked ?? main ?? editor ?? mini
-      await request(openWindow(!!target && target === mini, !!target && target === editor), {
+      await request(openWindow(), {
         title: '暂未退出',
         message: (error as Error).message,
       })
@@ -351,8 +334,6 @@ function failStudio(title: string, message: string) {
   dispatch('quit')
   globalShortcut.unregisterAll()
   tray?.destroy()
-  editor?.destroy()
-  mini?.destroy()
   showFailure(main, title, message, icon, quiet)
 }
 
@@ -376,7 +357,7 @@ function launch() {
     if (service !== child) return
     if (message?.type === 'stop-rejected' && lifecycle.phase === 'stop-sent') {
       dispatch('stop-rejected')
-      for (const win of [main, editor, mini]) {
+      for (const win of [main]) {
         if (win && !win.isDestroyed()) win.webContents.send('request', '', 'resume-editing')
       }
       const restore = lifecycle.intent === 'reopen'
@@ -386,7 +367,7 @@ function launch() {
         return
       }
       log('desktop.exit-write-failed')
-      await request(openWindow(false), { title: '暂未退出', message: '退出前写入失败，请检查磁盘空间和资料目录权限。' })
+      await request(openWindow(), { title: '暂未退出', message: '退出前写入失败，请检查磁盘空间和资料目录权限。' })
       return
     }
     if (message?.type === 'remote-identity') {
@@ -417,7 +398,7 @@ function launch() {
     if (message?.type === 'audit' && /^[\w.-]{1,40}$/.test(message.event)) {
       // Stop commands can also come from another window while the main window is waking up.
       if (message.event === 'emergency' && message.ok)
-        for (const win of [main, editor, mini]) interruptShortcuts(win)
+        for (const win of [main]) interruptShortcuts(win)
       log(message.event, { ok: !!message.ok, ms: Number(message.ms) || 0 })
     }
   })
@@ -446,12 +427,11 @@ function launch() {
     log('service.exit', { code })
     if (lifecycle.service !== 'cold') {
       globalShortcut.unregisterAll()
-      for (const win of [main, editor, mini]) {
+      for (const win of [main]) {
         interruptShortcuts(win)
         if (win && !win.isDestroyed()) win.webContents.send('request', '', 'resume-editing')
       }
-      const win = main ?? editor ?? mini
-      if (win) openWindow(win === mini, win === editor)
+      if (main) openWindow()
       else if (!quiet && process.platform === 'win32') tray.displayBalloon({
         title: 'SENN Studio 服务已断开',
         content: '请核对 OBS 输出。双击托盘图标重新连接，已保存的草稿会保留。',
@@ -499,22 +479,18 @@ async function boot() {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '打开 SENN Studio', click: activateMain },
-      { label: '打开迷你台', click: () => { if (lifecycle.service === 'ready' && !exitPending(lifecycle)) openWindow(true) } },
       { type: 'separator' },
       { label: '紧急停止播出', click: () => trigger('emergency') },
       { label: '退出导播台', click: () => void quit() },
     ]),
   )
   ipcMain.handle('director', async (event, key: string, value: unknown) => {
-    const owner = [main, mini, editor].find(
-      (win) => win && !win.isDestroyed() && win.webContents === event.sender,
-    )
+    const owner = main && !main.isDestroyed() && main.webContents === event.sender ? main : undefined
     if (isQuitting(lifecycle) || !owner || event.senderFrame !== event.sender.mainFrame) throw Error('操作来源无效，已拒绝执行')
     const ask = (question: Question) => request(owner, question)
-    const role = owner === editor ? 'editor' : 'main'
-    if (key === 'resume' && owner !== mini) return sleeping.get(role)
+    if (key === 'resume') return sleeping
     if (key === 'controls-loaded') {
-      if (owner !== mini) sleeping.delete(role)
+      sleeping = undefined
       controlsLoaded(owner.webContents)
       recheckSleep(owner)
       return
@@ -538,28 +514,22 @@ async function boot() {
       return
     }
     if (exitPending(lifecycle) && key !== 'info') throw Error('导播台正在退出')
-    if (lifecycle.service !== 'ready' && ['mini', 'editor', 'export'].includes(key)) throw Error('本机服务尚未连接，请先重新连接后再操作')
+    if (lifecycle.service !== 'ready' && ['export', 'copy-output'].includes(key)) throw Error('本机服务尚未连接，请先重新连接后再操作')
+    if (key === 'copy-output') {
+      // Keep web permissions denied and only copy this instance's displayed OBS address.
+      const outputUrl = origin + '/render/live'
+      if (owner !== main || value !== outputUrl) throw Error('来源地址无效，请重新获取')
+      return clipboard.writeText(outputUrl)
+    }
     if (key === 'appearance') {
       const appearance = await prefs.command(key, value, ask)
-      for (const win of [main, editor, mini]) {
+      for (const win of [main]) {
         if (win && !win.isDestroyed()) win.webContents.send('appearance', appearance)
       }
       return appearance
     }
-    if (key === 'editor') {
-      openWindow(false, true)
-      return
-    }
-    if (key === 'mini') {
-      openWindow(true)
-      return
-    }
     if (key === 'main') {
       activateMain()
-      return
-    }
-    if (key === 'pin') {
-      mini?.setAlwaysOnTop(!!value)
       return
     }
     dispatch('task-started')
@@ -573,11 +543,11 @@ async function boot() {
         if (key === 'settings' && lifecycle.service === 'ready') {
           const neededWindow = prefs.needsShortcutWindow()
           prefs.bind(trigger)
-          if (prefs.needsShortcutWindow() && !main) openWindow(false, false, true)
+          if (prefs.needsShortcutWindow() && !main) openWindow(true)
           if (neededWindow && !prefs.needsShortcutWindow()) recheckSleep(main)
         }
         await syncCredentials(service)
-        for (const win of [main, editor, mini]) {
+        for (const win of [main]) {
           if (win && win !== owner && !win.isDestroyed()) win.webContents.send('settings-changed')
         }
         return prefs.info()

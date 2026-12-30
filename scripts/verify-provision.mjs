@@ -77,10 +77,10 @@ try {
     await set('offline', null)
     const section = (name) => a.w.getByRole('button', { name, exact: true }).click()
     await section('设置')
-    await a.w.locator('#setting-6 > summary').click()
+    await section('手机遥控')
     await a.w.locator('.remote-access svg').waitFor()
     await section('高级')
-    const panelOffscreen = () => a.w.locator('.remote-access').evaluate((el) => el.getBoundingClientRect().bottom < 0)
+    const panelOffscreen = () => a.w.locator('#setting-6').isHidden()
     assert(await panelOffscreen())
     hostname = new URL(first.origin).hostname
     const pem = await readFile(identity, 'utf8')

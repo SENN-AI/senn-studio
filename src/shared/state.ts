@@ -138,6 +138,8 @@ export type HoldingMatch = {
   id: string;
   enabled: boolean;
   timeLabel: string;
+  bestOf?: string;
+  showScore?: boolean;
   status: HoldingMatchStatus;
   scoreA: number;
   scoreB: number;
@@ -161,6 +163,8 @@ export type HoldingVideo = {
 };
 
 export type HoldingConfig = {
+  dayTotal?: number;
+  dayFinished?: number;
   matchCount: 1 | 2 | 3 | 4;
   matches: HoldingMatch[];
   stageLabel: string;
@@ -173,6 +177,14 @@ export type HoldingConfig = {
   videos: HoldingVideo[];
   videoAudioEnabled: boolean;
 };
+
+export const FIRST_MATCH_COUNTDOWN = '距首场开始';
+
+export function holdingFocus(holding: HoldingConfig, print?: boolean) {
+  if (!print) return holding.matches[0];
+  const games = holding.matches.slice(0, holding.matchCount).filter(m => m.enabled);
+  return games.find(m => m.status === 'live') ?? games.find(m => m.status !== 'finished');
+}
 
 export type HoldingCountdownStatus = 'idle' | 'running' | 'paused' | 'complete';
 

@@ -1,0 +1,184 @@
+/* S16 changes the skin of the existing graphics, not the console palette. */
+@font-face {
+  font-family: 'S16 Display';
+  font-weight: 900;
+  font-display: swap;
+  src: url('@fontsource/barlow-condensed/files/barlow-condensed-latin-900-normal.woff2') format('woff2');
+}
+.air-stage.ink-screen .graphic {
+  --orange: #ff8000;
+  --paper: #fafafa url('./paper.png');
+  --heavy: 'S16 Display', var(--font-display);
+  width: 1920px;
+  height: 1080px;
+  color: #101010;
+  background: var(--paper);
+  font-weight: 700;
+}
+.program .ink-screen .graphic {
+  transform-origin: top left;
+  transform: scale(min(calc(100vw / 1920px),calc(100vh / 1080px)));
+}
+.ink-screen .graphic::before { display: none; }
+.ink-screen .graphic::after {
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(circle,#101010 1.35px,transparent 1.85px) 0 0 / 7px 7px;
+  mask-image: linear-gradient(160deg,#0005,transparent 22% 78%,#0006);
+  opacity: .6;
+  mix-blend-mode: normal;
+}
+.ink-screen [data-fit] { display: block; min-width: 0; white-space: nowrap; }
+.ink-screen h2 { text-shadow: none; }
+.ink-screen .team-logo { filter: drop-shadow(0 1px 2px #10101045); }
+.ink-screen .slash-mark { color: var(--orange); font-size: 48px; }
+.ink-screen .bp-backdrop { display: none; }
+.ink-mark { display: block; width: 304px; height: 84px; object-fit: contain; font: 900 56px var(--heavy); }
+.ink-stroke { position: absolute; pointer-events: none; }
+.ink-screen .event-copy small { color: #101010; }
+.ink-screen .event-copy .ink-mark { width: 364px; height: 108px; margin: 0 auto 35px; }
+
+/* Preserve the native schedule header, card grid, 1–4 match counts and live badge. */
+.ink-screen .today-screen > .ink-mark { position: absolute; top: 85px; right: 7%; width: 360px; height: 100px; }
+.ink-screen .graphic-header h2 { font-size: 100px; transform: skewX(-12deg); }
+.ink-screen .graphic-header .eyebrow { color: #101010; font-size: 22px; }
+.ink-screen .graphic-header .english-title { color: #4c4c4c; font-size: 22px; }
+.ink-screen .today-card {
+  border: 0;
+  background: linear-gradient(120deg,#d8d8d895,#f0f0f0bb 65%),var(--paper);
+}
+.ink-screen .today-card::before {
+  /* Keep the dot pitch fixed as the grid changes from one to four matches. */
+  inset: 0;
+  opacity: 1;
+  animation: none;
+  background: var(--orange);
+  mask: url('./card-dots.png') right center no-repeat;
+}
+.ink-screen .card-kicker { color: #373737; font-size: 20px; }
+.ink-screen .card-live { color: #101010; background: var(--orange); padding: 2px 12px; }
+.ink-screen .match-time { font: 900 96px/.86 var(--heavy); transform: skewX(-12deg); }
+.ink-screen .start-label { color: #444; }
+.ink-screen .card-teams { color: #101010; }
+.ink-screen .card-teams > span[data-fit] { font-size: 37px; font-weight: 800; line-height: 1.18; }
+.ink-screen .card-teams b { font: 900 27px var(--heavy); transform: skewX(-12deg); }
+.ink-screen .today-card .orange-line {
+  width: 218px; height: 30px; top: 48px; bottom: auto; left: -22px;
+  transform: rotate(-5deg); background: url('./stroke.webp') center / 100% 100%;
+  z-index: -1;
+}
+
+/* Matchup and the BP finale share the same team blocks and central match details. */
+.ink-screen .matchup-scene::before,.ink-screen .matchup-scene::after {
+  content: '';
+  position: absolute;
+  width: 480px;
+  height: 400px;
+  background: var(--orange);
+  mask: url('./corner-dots.png') no-repeat;
+  pointer-events: none;
+}
+.ink-screen .matchup-scene::before { right: 0; top: 0; }
+.ink-screen .matchup-scene::after { left: 0; bottom: 120px; transform: rotate(180deg); }
+.ink-screen .matchup-heading .ink-mark { margin: 0 auto; height: 64px; width: 270px; }
+.ink-screen .matchup-heading h2 { font-size: 78px; transform: skewX(-12deg); }
+.ink-screen .matchup-heading .subline { color: #454545; font-size: 19px; }
+.ink-screen .team-block { min-width: 0; }
+.ink-screen .team-block.large :is(.team-logo,.shield) { width: 348px; height: 310px; }
+.ink-screen .team-block.large .shield { width: 265px; }
+.ink-screen .team-block.large .team-name {
+  width: 96%;
+  font: 900 82px/1.2 var(--heavy);
+  letter-spacing: 0;
+  transform: skewX(-12deg);
+}
+.ink-screen .versus { font: 900 150px var(--heavy); transform: skewX(-12deg); }
+.ink-screen .versus::after { display: none; }
+.ink-screen .orange-slasher {
+  height: 148px;
+  width: 480px;
+  background: url('./stroke.webp') center / 100% 100%;
+  mask-image: linear-gradient(90deg,transparent,black 18% 79%,transparent);
+  transform: translate(-50%,-50%) rotate(-12deg);
+  opacity: 1;
+}
+.ink-screen .matchup-meta { border: 0; background: transparent; }
+.ink-screen .matchup-meta :is(span,small) { color: #454545; }
+.ink-screen .matchup-meta strong { font-family: var(--heavy); font-weight: 900; }
+.ink-screen .matchup-meta b { border: 0; margin-top: 6px; padding-top: 2px; }
+
+/* Seven slots remain fixed during each reveal. */
+.ink-number,.ink-map > strong { font-family: var(--heavy); }
+.ink-screen .bp-screen :is(.ink-intro,.ink-veto) h2 {
+  font-size: 72px; letter-spacing: -.035em; transform: skewX(-12deg); line-height: 1.25;
+}
+.ink-intro.bp-intro-lockup {
+  position: absolute; inset: 300px 0 auto; display: grid; grid-template-columns: auto; justify-items: center;
+  width: 100%; gap: 28px; font-size: 38px;
+}
+.ink-screen .bp-screen .ink-intro h2 { font-size: 145px; }
+.ink-intro .ink-stroke { width: 900px; height: 110px; top: 220px; transform: rotate(-7deg); z-index: -1; }
+.ink-veto > .ink-mark { position: absolute; top: 120px; left: 126px; width: 255px; }
+.ink-veto h2 { position: absolute; top: 112px; width: 100%; text-align: center; }
+.ink-fixture {
+  position: absolute;
+  right: 110px;
+  top: 132px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 40px;
+  max-width: 640px;
+}
+.ink-fixture b { display: flex; align-items: center; gap: 18px; }
+.ink-fixture b::before,.ink-fixture b::after {
+  content: ''; display: inline-block; width: 4px; height: .82em; background: var(--orange); transform: skewX(-12deg);
+}
+.ink-maps {
+  position: absolute;
+  inset: 287px 126px auto;
+  display: grid;
+  grid-template-columns: repeat(7,minmax(0,1fr));
+  gap: 14px;
+}
+.ink-map { position: relative; text-align: center; min-width: 0; visibility: hidden; }
+.ink-map.shown { visibility: visible; }
+@media (prefers-reduced-motion: no-preference) {
+  .ink-map.drop { animation: bp-drop .6s cubic-bezier(.18,.88,.24,1.2) both; }
+}
+.ink-photo {
+  height: 328px;
+  position: relative;
+  overflow: hidden;
+  transform: skewX(-9deg);
+  background: #dedede;
+}
+.ink-photo img { width: 130%; margin-left: -15%; height: 100%; object-fit: cover; transform: skewX(9deg); }
+.ink-photo::after { content: ''; position: absolute; inset: 0; background: linear-gradient(150deg,#0009,transparent 44%); }
+.ink-ban .ink-photo img { filter: grayscale(1) brightness(.68); }
+.ink-ban .ink-photo i {
+  position: absolute;
+  inset: 109px 58px;
+  transform: skewX(9deg);
+  background: linear-gradient(135deg,transparent 49.2%,white 49.3% 50.7%,transparent 50.8%),
+    linear-gradient(45deg,transparent 49.2%,white 49.3% 50.7%,transparent 50.8%);
+  opacity: .85;
+}
+.ink-number { position: absolute; top: 2px; left: 38px; transform: skewX(-12deg); font-size: 72px; font-weight: 900; color: white; }
+.ink-map > strong { font-size: 45px; text-transform: uppercase; transform: skewX(-12deg); margin-top: 16px; font-weight: 900; }
+.ink-role { position: relative; font: 900 25px/54px var(--font-cn); margin: 6px auto 10px; }
+.ink-role .ink-stroke { inset: -6px 0 auto; width: 100%; height: 80px; z-index: -1; transform: rotate(-3deg); }
+.ink-role::before {
+  content: ''; position: absolute; inset: 9px 49px 5px; transform: rotate(-4deg); z-index: -1;
+  background: var(--orange); mask-image: linear-gradient(90deg,transparent,black 15% 85%,transparent);
+}
+.ink-ban .ink-role::before { display: none; }
+.ink-map.ink-left .ink-role::before { background: #101010; }
+.ink-ban .ink-role { border-block: 1px solid #999; line-height: 52px; }
+.ink-map.ink-left .ink-role { color: white; }
+.ink-map.ink-left .ink-stroke { filter: brightness(.08); }
+.ink-actor { display: flex; gap: 10px; justify-content: center; align-items: center; font-size: 32px; height: 45px; }
+.ink-actor img { width: 40px; height: 40px; object-fit: contain; }
+.ink-side { font-size: 24px; line-height: 42px; }
+.ink-caption { position: absolute; bottom: 77px; left: 410px; right: 410px; font-size: 25px; text-align: center; letter-spacing: .16em; }
+.ink-caption::before { content: '///'; color: var(--orange); margin-right: 16px; font-weight: 900; }

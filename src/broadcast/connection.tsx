@@ -1,9 +1,12 @@
+import { useRange } from '../shared/RangePicker';
 import { useState } from 'react';
 import type { Overview, PanelProps } from './model';
 
 export type Execute = (action: string, payload?: Record<string, unknown>) => Promise<void>;
 
-function Diagnostic({ info }: { info: Overview }) {
+export function Diagnostic({ info }: { info: Overview }) {
+  const scenes = useRange(info.scenes.length, 1, '场景', i => info.scenes[i]);
+  const inputs = useRange(info.inputs.length, 1, '来源', i => info.inputs[i].name);
   return <div className="bcast-stack">
     <div className="bcast-readings">
       <div><small>当前场景</small><strong>{info.currentScene || '未选择'}</strong></div>
@@ -14,8 +17,8 @@ function Diagnostic({ info }: { info: Overview }) {
     {info.stale && <p className="bcast-alert">上次检查结果已过期，请重新检查连接以更新列表。</p>}
     <details open>
       <summary>{info.scenes.length} 个场景 · {info.inputs.length} 个来源</summary>
-      <p>场景　{info.scenes.join('、') || '暂无'}</p>
-      <p>来源　{info.inputs.map(item => item.name).join('、') || '暂无'}</p>
+      <p>场景　{info.scenes.length > 1 ? scenes.picker : info.scenes[0] || '暂无'}</p>
+      <p>来源　{info.inputs.length > 1 ? inputs.picker : info.inputs[0]?.name || '暂无'}</p>
       <small>OBS {info.version} / WebSocket {info.websocketVersion} · 检查于 {new Date(info.checkedAt).toLocaleTimeString('zh-CN')}</small>
     </details>
   </div>;
@@ -23,7 +26,7 @@ function Diagnostic({ info }: { info: Overview }) {
 
 type ConnectionProps = Omit<PanelProps, 'run'> & { execute: Execute };
 
-function Sources({ config, onChange, status, outputUrl, execute }: ConnectionProps) {
+export function Sources({ config, onChange, status, outputUrl, execute }: ConnectionProps) {
   const [confirmation, setConfirmation] = useState('');
   const { sceneName, sourceName } = config;
   const source = status?.source;
@@ -40,7 +43,6 @@ function Sources({ config, onChange, status, outputUrl, execute }: ConnectionPro
   }
 
   return <div className="bcast-stack bcast-target">
-    <strong>浏览器来源</strong>
     <div className="bcast-fields">
       <label>目标场景
         <select value={sceneName} disabled={busy} onChange={event => {
@@ -162,10 +164,6 @@ export function Connection(props: ConnectionProps) {
         {password && <small>请先保存密码或清空输入</small>}
       </div>
       {status?.obsError && <p className="bcast-alert" role="alert">上次联动 · {status.obsError}</p>}
-      {connected && status?.overview && <>
-        <Diagnostic info={status.overview} />
-        <Sources {...props} />
-      </>}
     </>}
   </div>;
 }

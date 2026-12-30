@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
-import { Decision } from '../src/director/Dialogs'
+import { Decision, StudioDialog } from '../src/director/Dialogs'
 
 function dialog(actionConfirmation?: boolean) {
   const question = { title: '核对当前场次', message: ['战队 Logo 尚未上传'], action: '仍然输出', actionConfirmation }
@@ -23,4 +23,14 @@ it('打开动作确认时不从透明渐显，也不平移按钮，退出时沿�
   const css = readFileSync(new URL('../src/motion.css', import.meta.url), 'utf8')
   expect(css).toMatch(/\.shade\[open\]\[data-action-confirmation\]\s*\{\s*transition:\s*none;/)
   expect(css).toMatch(/\.shade\[open\]\[data-action-confirmation\] \.dialog\s*\{\s*animation:\s*none;/)
+})
+
+it('场次编辑和确认层都在弹窗主体之外提供单一急停，关闭仍在标题栏', () => {
+  const editor = renderToStaticMarkup(createElement(StudioDialog, {
+    mode: 'desk', title: '编辑场次', cancel() {}, stop() {}, children: '场次资料',
+  }))
+  for (const layer of [editor, dialog()]) {
+    expect(layer.match(/class="panic safety"/g)).toHaveLength(1)
+    expect(layer).toMatch(/aria-label="关闭".*<\/header>.*<\/div><button type="button" class="panic safety"/)
+  }
 })

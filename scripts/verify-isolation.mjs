@@ -278,7 +278,7 @@ async function reviewedChanges(startScenario) {
     await action('emergency')
     assert.equal((await send('pause', changed)).status, 409)
     const button = (name) => w.getByRole('button', { name, exact: true })
-    await button('赛程').click()
+    await button('编辑场次').click()
     await button('重导 BP').click()
     const input = w.locator('[data-entry=bp] textarea')
     const text = '尚未导入的 BP'
@@ -286,10 +286,10 @@ async function reviewedChanges(startScenario) {
     event.matches = []
     event.currentId = ''
     await update(changed.revision, studio)
-    await w.locator('.panic').click()
+    await w.getByRole('dialog', { name: '导入BP', exact: true }).locator('.panic').click()
     await w.getByText(/此场次已移除/).waitFor()
     assert.equal(await input.inputValue(), text)
-    assert(await button('导入 BP').isDisabled())
+    assert(await button('导入BP').isDisabled())
     await button('返回').click()
     const prompt = w.getByRole('alertdialog')
     await prompt.getByRole('button', { name: '取消' }).click()

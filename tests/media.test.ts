@@ -238,6 +238,25 @@ it('视频等待中场宿主，同轮隐藏重显保留实例，分组轮播、�
   expect(live('video')).toBeUndefined();
 });
 
+it('隐藏时视频随画面停，单独播放的中场音乐和混音设置保持，急停全部停止', () => {
+  const { session, media, send, live, output } = scenario();
+  media.holdingSource = 'music';
+  media.channels.holding.volume = 57;
+  media.channels.pause.muted = true;
+  session.output(true, 'holding');
+  send('break', 1);
+  send('play:holding', 'B');
+  const song = live('holding');
+  send('hide');
+  session.output(false, 'holding');
+  expect(output('video').playing).toBe(false);
+  expect(output('holding')).toMatchObject({ playing: true, gain: 0.57 });
+  expect(live('holding')).toBe(song);
+  expect(media.channels.pause.muted).toBe(true);
+  send('emergency');
+  expect(session.runs()).toEqual([]);
+});
+
 it('挂机音乐连播与原声互斥，手动静音始终生效，紧急停止清除淡出、续播和迟到事件', () => {
   const { session, media, send, live, output } = scenario();
   media.holdingSource = 'music';
@@ -287,12 +306,34 @@ it('真实渲染控制面板与默认展开的混音器，无音视频元素与�
   const lists = renderToStaticMarkup(createElement(MediaPanel, panel));
   const mixer = renderToStaticMarkup(createElement(Mixer, panel));
   expect(lists).toContain('播放 A');
-  expect(mixer).toContain('aria-label="急停：隐藏本软件画面、关掉本软件所有声音并中断 BP 和动作"');
-  expect(mixer).toContain('aria-expanded="true"');
+  expect(mixer).not.toMatch(/急停|aria-expanded/);
+  expect(mixer.match(/选播"/g)).toHaveLength(6);
+  expect(mixer.match(/>播放<\/button>/g)).toHaveLength(5);
+  const videos = renderToStaticMarkup(createElement(MediaPanel, { ...panel, selection: { kind: 'video', setKind() {} } }));
+  expect(videos).not.toMatch(/播放 A|切下一条/);
   expect(mixer.match(/class="cspl-media-strip"/g)).toHaveLength(6);
   expect(lists).toContain('单条音量');
   expect(lists + mixer).not.toMatch(/<audio|<video|autoPlay/i);
   expect(session.runs()).toEqual([]);
+});
+
+it('混音选播在原生选框外保留可换行的完整素材名和末尾编号', () => {
+  const { media, session } = scenario();
+  const song = '暂停音乐 示例素材 01';
+  const clip = '中场视频 示例素材 02';
+  media.playlists.pause = [{ ...songs[0], name: song }];
+  media.videos[1].name = clip;
+  const mixer = renderToStaticMarkup(createElement(Mixer, {
+    config: media, status: null, videoId: 'B',
+    send: session.dispatch.bind(session), onChange: session.configure.bind(session),
+    notify: console.info, upload: async (file: File) => URL.createObjectURL(file),
+  }));
+  for (const [channel, name] of [['暂停', song], ['中场视频', clip]]) {
+    const strip = mixer.split('aria-label="' + channel + '"')[1].split('</section>')[0];
+    expect(strip).toContain('aria-label="' + channel + '选播"');
+    expect(strip).toContain('selected="">' + name + '</option>');
+    expect(strip).toContain('aria-hidden="true">' + name + '</span>');
+  }
 });
 
 type Studio = {
@@ -592,4 +633,42 @@ describe('离线 Chromium 真实解码与控制台交互', () => {
     expect(await page.locator('audio, video').count()).toBe(0);
     expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
   }, 15000);
+});
+
+it('素材库区分中场无声、通道静音与单条静音，主台保持短标签', () => {
+  const { media, session } = scenario();
+  media.holdingSource = 'silent';
+  const panel = {
+    config: media, status: null, send: session.dispatch.bind(session), onChange: session.configure.bind(session),
+    notify: console.info, upload: async (file: File) => URL.createObjectURL(file),
+  };
+  const video = () => renderToStaticMarkup(createElement(MediaPanel, {
+    ...panel, selection: { kind: 'video', setKind() {} },
+  }));
+  expect(video()).toContain('aria-pressed="true">中场无声');
+  expect(video()).toContain('>通道静音</button>');
+  media.channels.video.muted = true;
+  expect(video()).toContain('>通道已静音</button>');
+  expect(video()).toContain('>静音</button>');
+  expect(renderToStaticMarkup(createElement(Mixer, panel))).not.toContain('通道已静音');
+});
+
+it('撤画后先收到可见画面时旧片仍无声暂停，收到选片命令才播新片', () => {
+  const { session, media, send, live, output } = scenario();
+  media.holdingSource = 'video';
+  session.output(true, 'holding');
+  send('break', 1);
+  const old = live('video');
+  expect(output('video')).toMatchObject({ playing: true, gain: 1 });
+  send('hide');
+  session.output(false, 'holding');
+  expect(output('video')).toMatchObject({ playing: false, gain: 0 });
+  session.configure(structuredClone(media));
+  session.output(true, 'holding');
+  expect(live('video')).toBe(old);
+  expect(output('video')).toMatchObject({ playing: false, gain: 0 });
+  session.dispatch({ id: 'take-B', action: 'break:video', value: 2, videoId: 'B' });
+  expect(live('video').item.id).toBe('B');
+  expect(output('video')).toMatchObject({ playing: true, gain: 1 });
+  expect(session.runs()).not.toContain(old);
 });

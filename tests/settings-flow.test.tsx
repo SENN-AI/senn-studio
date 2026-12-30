@@ -78,7 +78,7 @@ it.each([false, true])('设置分区与内容同序，先配置再备份和退�
   const advanced = doc.getElementById('setting-3')!
   expect(advanced.getAttribute('data-unsaved')).toBe('false')
   expect(advanced.getElementsByTagName('summary')[0].textContent).toContain('快捷键')
-  expect(advanced.textContent).toContain('草稿自动保存')
+  expect(advanced.textContent).not.toContain('直接切画排序')
   expect(advanced.textContent).toContain('本机设置，需手动保存')
   expect(advanced.textContent).toContain('不在「备份数据」里')
   const buttons = Array.from(pane.getElementsByTagName('button'), b => b.textContent)
@@ -117,7 +117,7 @@ it('开播检查去除跨来源的同一告警，保留其他告警并按同信�
   expect(text).toContain('快捷键冲突：Ctrl+Alt+2')
   expect(text).toContain('资料所在磁盘剩余空间不足')
   expect(text).toContain('输出页已接入（2 页）')
-  expect(text).toContain('输出回执：版本 0 · 60 FPS · 11 ms · 画面异常')
+  expect(text).toContain('输出回执：版本 0 · 60 FPS · 11 ms · 输出异常')
 
   const stale = render({ signal: 5, receiptSignal: 4 }).getElementsByClassName('checks')[0]
   const staleSpans = Array.from(stale.getElementsByTagName('span'))

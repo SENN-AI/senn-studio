@@ -164,7 +164,7 @@ body { background: #0b0d10; }
   padding: 0 var(--pad) 24px;
   scrollbar-width: thin;
 }
-.canvas:has(> .live-grid) { padding: 0; overflow: hidden; scrollbar-gutter: auto; }
+.canvas:has(> .live-grid) { padding: 0; overflow: visible; scrollbar-gutter: auto; }
 /* One sheet for preparation, one stationary strip for live controls. */
 .ticket .top { height: clamp(44px, 7.1vh, 70px); }
 .desk-notices {
@@ -214,7 +214,7 @@ body { background: #0b0d10; }
 .ticket-sheet {
   container: sheet / inline-size;
   display: grid;
-  grid-template-rows: clamp(86px, 15.2cqh, 151px) clamp(46px, 6.9cqh, 66px) minmax(0, 1fr)
+  grid-template-rows: clamp(86px, 15.2cqh, 151px) var(--scene-height, clamp(46px, 6.9cqh, 66px)) minmax(0, 1fr)
     clamp(40px, 6.4cqh, 60px) var(--cuts-height, clamp(60px, 10.6cqh, 104px));
 }
 .ticket-sheet:not(:has(.pinned)) { --cuts-height: 0px; }
@@ -258,6 +258,16 @@ body { background: #0b0d10; }
 .choose button, .scene-line > button { min-height: 34px; padding: 4px 9px; }
 .choose button { flex: 1; max-width: 85px; min-width: 0; padding-inline: 2px; }
 .scene-line > button { margin-left: auto; flex: none; }
+.ticket-sheet:has(.poster-choices) { --scene-height: auto; }
+.scene-line:has(.poster-choices) { flex-wrap: wrap; row-gap: 3px; padding-block: 4px; }
+.scene-line .poster-choices {
+  flex: 0 0 100%;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1.6fr) repeat(3, 1fr) minmax(max-content, 1.35fr);
+  border-top: 1px solid var(--rule);
+  padding-top: 3px;
+}
+.poster-choices button { max-width: none; }
 .ticket-info, .ticket-now, .ticket-pending, .frame-label, .ticket-now > strong {
   display: flex;
   align-items: center;
@@ -278,7 +288,7 @@ body { background: #0b0d10; }
   white-space: nowrap;
 }
 .ticket-info .frame-label { padding-right: 8px; overflow: hidden; }
-.frame-label .output-detail, .ticket-now .output-detail, .ticket-pending > span:not(.fixture-target) {
+.frame-label .output-detail, .ticket-now .output-detail, .ticket-pending > span:not(.frame-summary) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -386,7 +396,7 @@ body { background: #0b0d10; }
 }
 .monitor-label svg { width: 15px; height: 15px; flex: none; }
 .monitor-label .fixture-target .fixture-heading { color: var(--ui-text); font-weight: 500; }
-@container (max-width: 545px) {
+@container monitor (max-width: 320px) {
   .monitor-label .fixture-target .fixture-heading { display: none; }
 }
 
@@ -451,11 +461,9 @@ body { background: #0b0d10; }
 .ticket-stub .desk-content :is(.cue-buttons, .timer-tools) button:focus-visible { outline-offset: -3px; }
 
 /* Popovers use the native dialog focus boundary and carry their own emergency stop. */
-.shade.desk-overlay { padding: 12px; }
 .dialog.desk-dialog {
   --inset: clamp(12px, 1.65vw, 26px);
   width: min(720px, 100%);
-  max-height: calc(100dvh - 24px);
   padding: 0 var(--inset) var(--inset);
 }
 .desk-dialog > header {
@@ -470,7 +478,15 @@ body { background: #0b0d10; }
 }
 .desk-dialog h2 { margin: 0 auto 0 0; font-size: 19px; }
 .desk-dialog .desk-close { padding: 5px; min-width: 35px; }
-.director .desk-dialog .safety { position: static; }
+/* The last editor row leaves the corner free when a separate footer won't fit. */
+@media (max-height: 510px) {
+  .shade.desk-overlay:has(.schedule-editor) { padding: 12px; }
+  .desk-dialog:has(.schedule-editor) { max-height: calc(100dvh - 24px); }
+  .director .desk-dialog .schedule-editor .match-history:not([open]),
+  .schedule-editor #match-editor:not(:has(.match-history)) .ss-editor > .ss-bar:last-child {
+    margin-inline-end: calc(var(--pad) + 96px);
+  }
+}
 .desk-dialog:has(.desk-edit) { width: min(896px, 100%); }
 .desk-dialog:has(.cspl-media-mixer) { width: min(1070px, 100%); }
 .desk-dialog .cspl-media-mixer { padding: 0; }
@@ -549,7 +565,16 @@ body { background: #0b0d10; }
 }
 .director:has(.shade[open]) .rescue .panic,
 .director:has(.shade[open][role=alertdialog]) .shade[role=dialog] .safety { visibility: hidden; }
-.director .safety { position: fixed; z-index: 30; bottom: 12px; right: var(--pad); }
+.director .shade button.safety {
+  position: fixed;
+  z-index: 30;
+  bottom: 18px;
+  right: var(--pad);
+  width: 80px;
+  height: 37px;
+  padding: 0;
+  white-space: nowrap;
+}
 
 /* Subpages, library and assets */
 .subpage { margin: 20px auto 0; max-width: 1350px; }
@@ -1286,7 +1311,7 @@ body { background: #0b0d10; }
   .desk-content > small { margin-top: 4px; }
 }
 @container slip (max-height: 510px) {
-  .ticket-sheet { grid-template-rows: 74px 40px minmax(0, 1fr) 36px var(--cuts-height, 48px); }
+  .ticket-sheet { grid-template-rows: 74px var(--scene-height, 40px) minmax(0, 1fr) 36px var(--cuts-height, 48px); }
   .scene-line button { min-height: 30px; }
   .pinned button { min-height: 34px; }
   .ticket-info input { padding-block: 2px; }
@@ -1303,7 +1328,7 @@ body { background: #0b0d10; }
   .ticket-pending { font-size: 13px; }
 }
 @container slip (max-height: 385px) {
-  .ticket-sheet { grid-template-rows: 64px 34px minmax(0, 1fr) 32px var(--cuts-height, 39px); }
+  .ticket-sheet { grid-template-rows: 64px var(--scene-height, 34px) minmax(0, 1fr) 32px var(--cuts-height, 39px); }
   .ticket-head { gap: 1px; }
   .desk-chooser > span, .desk-pickers > select, .desk-pickers .prepare-next, .match-strip button, .scene-line button { min-height: 26px; padding-block: 2px; }
   .pinned button { min-height: 29px; padding-block: 3px; }
@@ -1356,11 +1381,328 @@ body { background: #0b0d10; }
   .director.ticket .top { grid-template-columns: auto minmax(0, 1fr) auto; height: auto; }
   .director.ticket .live-grid { height: auto; }
   .ticket-body { display: flex; flex-direction: column; flex: none; container-type: normal; }
-  .ticket-sheet { grid-template-rows: 80px 42px auto 40px var(--cuts-height, 52px); }
+  .ticket-sheet { grid-template-rows: 80px var(--scene-height, 42px) auto 40px var(--cuts-height, 52px); }
   .ticket-sheet .screens { aspect-ratio: 16 / 9; }
   .ticket-stub { height: 600px; }
   .ticket .ticket-stub .air-info { display: grid; }
   .ticket-body::before, .ticket-body::after, .ticket-stub::after { display: none; }
   .ticket-inspect { flex-direction: column; }
   .inspect-actions { flex-wrap: wrap; }
+}
+
+.desk-dialog:has(.schedule-editor) { width: min(1060px, 100%); }
+.schedule-editor .page-content { overflow: visible; padding: 0; }
+.schedule-editor .ss-editor { border: 0; padding: 0; }
+
+/* Keep the day, both 16:9 monitors, output controls and six channels in the viewport. */
+.director .flight-desk {
+  --gap: clamp(5px, 1.2vh, 14px);
+  --inset: clamp(7px, 1.8vh, 24px);
+  --control: clamp(27px, 4.9vh, 42px);
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: var(--gap);
+  padding-bottom: var(--gap);
+  font-variant-numeric: tabular-nums;
+}
+.flight-body {
+  display: grid;
+  grid-template-columns: clamp(244px, 23vw, 370px) minmax(0, 1fr);
+  min-height: 0;
+  background: var(--surface);
+  border-radius: var(--panel-radius);
+}
+.flight-body > .ss-panel {
+  background: var(--paper-grain), var(--stub-stock);
+  background-blend-mode: var(--grain-blend);
+  border-radius: var(--panel-radius) 0 0 var(--panel-radius);
+  min-height: 0;
+}
+.day-rail, .flight-stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: var(--inset);
+  gap: var(--gap);
+}
+.day-rail { height: 100%; container-type: inline-size; }
+.day-fields, .day-actions, .mix-transport {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+}
+.day-fields {
+  grid-template-columns: minmax(0, 1fr) minmax(110px, 45%) auto;
+  align-items: center;
+  gap: 4px;
+}
+.day-fields strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: clamp(12px, 1vw, 15px); }
+.day-count, .day-away, .day-list > small { font-size: 12px; color: var(--sub); white-space: nowrap; }
+.day-count { font-weight: 600; text-align: right; }
+.day-fields:has(button) { grid-template-columns: minmax(110px, 1fr) auto auto; }
+.day-fields:has(button) strong { display: none; }
+.day-fields:has(button) .day-count { order: 1; }
+.day-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+@container (max-width: 229px) {
+  .day-fields, .day-fields:has(button) { grid-template-columns: 1fr auto; }
+  .day-fields strong { grid-column: 1 / -1; }
+  .day-fields:has(button) .day-count { grid-column: 1 / -1; }
+}
+.flight-desk :is(.day-fields, .day-list, .day-actions) :is(button, select, input),
+.flight-desk .flight-choices button, .flight-desk .flight-actions button {
+  min-height: var(--control);
+  padding: 2px 5px;
+  font-size: clamp(12px, 1.12vw, 15px);
+  white-space: nowrap;
+}
+.flight-desk .day-actions button { font-size: clamp(12px, 1vw, 14px); }
+.flight-desk .day-fields :is(input, button) { font-size: 12px; padding-inline: 2px; }
+.day-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--edge);
+}
+.day-list > small { padding: 16px 4px; }
+.day-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  min-height: 0;
+  height: clamp(46px, 10vh, 88px);
+}
+.day-row[data-picked=true] {
+  background: var(--pressed);
+  border-radius: 6px;
+  box-shadow: inset 3px 0 var(--signal);
+  border-color: transparent;
+}
+.flight-desk .day-list .day-pick {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  align-content: center;
+  justify-items: start;
+  gap: clamp(1px, .6vh, 6px);
+  padding: 0 5px 0 10px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  line-height: 1.25;
+}
+.flight-desk .day-pick:hover:not(:disabled) { background: var(--key-subtle); }
+.day-tags {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, .55vw, 9px);
+  font-size: clamp(12px, 1vw, 14px);
+  font-weight: 550;
+  color: var(--sub);
+}
+.day-air { color: var(--ok); }
+.day-air::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 2px;
+}
+.day-preview, .day-row[data-picked=true] time { color: var(--accent); }
+.day-list .fixture-heading {
+  max-width: 100%;
+  grid-template-columns: minmax(0, max-content) auto minmax(0, max-content);
+  gap: 5px;
+  font-weight: 650;
+}
+.day-list em { font-size: 12px; font-style: normal; font-weight: 500; color: var(--sub); }
+.day-tools { display: flex; gap: 5px; padding-right: 6px; }
+.flight-desk .day-tools button {
+  min-height: clamp(28px, 4vh, 34px);
+  padding: 3px 7px;
+  gap: 3px;
+  font-size: 12px;
+  background: transparent;
+  border-color: var(--edge);
+  box-shadow: none;
+}
+.flight-desk .day-tools button:first-child { color: var(--accent); border-color: var(--signal); }
+.flight-desk .day-tools button svg { width: 14px; height: 14px; }
+.flight-desk .day-tools button:last-child:not(:disabled):hover { background: var(--chrome); color: var(--warning); }
+.day-away { margin-inline: 3px; }
+.desk-dialog:has(.day-create) { width: min(420px, 100%); }
+.day-create, .day-create label, .day-pair { display: grid; gap: 12px; }
+.day-create label { min-width: 0; gap: 5px; }
+.day-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.day-create small { color: var(--sub); }
+.day-create [role=alert] { color: var(--warning); }
+.day-create footer { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 1250px), (max-height: 555px) {
+  .flight-desk .day-list .day-pick { gap: 1px; padding-inline: 7px 2px; }
+  .day-tools { gap: 4px; padding-right: 4px; }
+  .flight-desk .day-tools button { padding-inline: 4px; }
+  .day-tags { gap: 4px; font-size: 12px; }
+  .day-list .fixture-heading { gap: 3px; }
+}
+.flight-stage { position: relative; }
+.flight-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 -3px;
+  width: 6px;
+  background: var(--perforation) center / 6px 10px repeat-y;
+}
+.flight-choices { display: flex; gap: var(--gap); }
+.flight-choices button { flex: 1 1 0; min-width: 0; }
+.flight-desk .flight-choices button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--pressed);
+  border-color: var(--signal);
+  box-shadow: inset 0 -2px var(--signal);
+}
+.flight-desk .poster-choices button {
+  background: transparent;
+  border-color: var(--rule);
+  color: var(--sub);
+}
+.flight-desk .poster-choices button[aria-pressed=true] {
+  font-weight: 650;
+  box-shadow: none;
+}
+.flight-monitors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--inset);
+  flex: 1;
+  min-height: 0;
+  background: radial-gradient(circle, var(--rule) .7px, transparent 1px) center/16px 16px;
+}
+.flight-feed {
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 21px auto;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+}
+.flight-feed :is(.screen, .monitor-label) { width: min(100%, calc((100cqh - 25px) * 16 / 9)); }
+.flight-feed .screen { aspect-ratio: 16 / 9; }
+.flight-feed .monitor-label { container: monitor / inline-size; min-width: 0; }
+.flight-feed .output-detail { overflow: hidden; text-overflow: ellipsis; }
+.flight-feed .monitor-label b { color: var(--accent); flex: none; }
+.flight-feed .monitor-label [data-air] { margin-left: auto; flex: none; }
+.flight-feed .monitor-label [data-air=true] { color: var(--ok); }
+.flight-feed .off-monitor { color: var(--sub); font-size: 13px; gap: 8px; background: var(--field); }
+.flight-actions { display: flex; gap: var(--gap); align-items: center; }
+.flight-desk .flight-actions button { padding-inline: clamp(8px, 1.5vw, 28px); }
+.flight-desk .flight-actions button.primary {
+  min-width: clamp(95px, 11vw, 185px);
+  background: var(--take);
+  color: var(--on-take);
+  font-weight: 750;
+}
+.flight-desk .flight-actions button.primary:enabled:hover { background: var(--take-hover); }
+.flight-actions .rescue { margin-left: var(--gap); padding-left: var(--inset); border-left: 1px solid var(--edge); }
+.flight-status { flex: 1; min-width: 0; }
+.flight-status small { color: var(--warning); }
+.flight-status :is(small, .issue span) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flight-desk .flight-status .issue { color: var(--warning); padding-inline: 8px; }
+.flight-desk .cspl-media-mixer {
+  --mix-gap: clamp(3px, .65vh, 8px);
+  --mix-inset: clamp(4px, 1vh, 13px);
+  --mix-button: clamp(25px, 4.1vh, 35px);
+  grid-template-columns: clamp(104px, 9vw, 132px) repeat(6, minmax(0, 1fr));
+  padding: 0;
+  gap: 1px;
+  background: var(--edge);
+  border-radius: var(--radius);
+}
+.flight-desk .cspl-media-strip, .mix-master {
+  padding: var(--mix-inset) clamp(4px, .8vw, 16px);
+  display: grid;
+  gap: var(--mix-gap);
+  min-width: 0;
+  background: var(--surface);
+  grid-template-rows: 18px repeat(3, var(--mix-button));
+  font-size: clamp(12px, 1vw, 14px);
+}
+.flight-desk .cspl-media-strip:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.flight-desk .cspl-media-strip > .cspl-media-line { flex-wrap: nowrap; gap: 2px; }
+.flight-desk .cspl-media-strip strong { color: var(--ui-text); }
+/* The native picker keeps focus, its arrow and the whole hit area. Only the
+   closed value needs a separate text layer because select cannot wrap. */
+@media (forced-colors: none) {
+  .flight-desk .cspl-media-mixer:has(.mix-name) .cspl-media-strip {
+    /* Split the extra height between two insets and three gaps, so changing
+       tracks cannot resize the monitors or move the output controls. */
+    --picker-height: max(var(--mix-button), 2.2em + 4px);
+    --extra: calc(var(--picker-height) - var(--mix-button));
+    grid-template-rows: 18px var(--picker-height) repeat(2, var(--mix-button));
+    padding-block: calc(var(--mix-inset) - var(--extra) / 4);
+    row-gap: calc(var(--mix-gap) - var(--extra) / 6);
+  }
+  .flight-desk .cspl-media-strip > select:has(+ .mix-name) {
+    grid-area: 2 / 1;
+    -webkit-text-fill-color: transparent;
+  }
+  .flight-desk .cspl-media-strip > select option { -webkit-text-fill-color: currentColor; }
+  .flight-desk .mix-name {
+    grid-area: 2 / 1;
+    align-self: center;
+    z-index: 1;
+    pointer-events: none;
+    margin-inline: 5px 15px;
+    padding-block: 2px;
+    color: var(--ui-text);
+    line-height: 1.1;
+    word-break: keep-all;
+    text-wrap: balance;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+}
+.flight-desk .mix-master {
+  grid-auto-rows: auto;
+  grid-template-rows: none;
+  align-content: space-between;
+  border-radius: var(--radius) 0 0 var(--radius);
+  background: var(--stub-stock);
+}
+.flight-desk .cspl-media-mixer :is(select, button) {
+  font: inherit;
+  min-width: 0;
+  min-height: var(--mix-button);
+  padding: 1px 3px;
+  line-height: 1.15;
+}
+.flight-desk .cspl-media-mixer :is(select, button):disabled {
+  opacity: .88;
+  background: var(--key-subtle);
+}
+.flight-desk .cspl-media-mixer .cspl-media-field {
+  font-size: 0;
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.flight-desk .cspl-media-mixer .cspl-media-field select { width: 100%; font-size: clamp(12px, 1vw, 14px); }
+.flight-desk .cspl-media-mixer :is(.cspl-media-gain, .cspl-media-level, .mix-transport) { gap: var(--mix-gap); }
+.flight-desk .cspl-media-level input[type=range] { min-width: 0; min-height: 22px; }
+.flight-desk .cspl-media-level output { min-width: 4ch; font-size: 12px; }
+.flight-desk .cspl-media-mixer button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+@media (max-height: 555px), (max-width: 1050px) {
+  .director .flight-desk { --gap: 5px; --inset: 7px; --control: 27px; }
+  .flight-desk .cspl-media-strip, .flight-desk .mix-master { padding-inline: 4px; }
+  .flight-desk .flight-actions .rescue button { min-height: 28px; }
+  .flight-desk .flight-feed .monitor-label { font-size: 12px; }
 }

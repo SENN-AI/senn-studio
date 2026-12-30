@@ -1,3 +1,4 @@
+import { useRange } from '../shared/RangePicker';
 import { useId, useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { maxDelay, maxSteps } from '../../server/broadcast/catalog.mjs';
@@ -85,6 +86,10 @@ export function Actions({ eventId, config, onChange, status, execute, notify, sa
   const id = choices.some(item => item.id === selected) ? selected : 'today';
   const saved = config.actions.find(item => item.id === id);
   const program = draft ?? saved ?? defaultProgram(id);
+  const range = useRange(program.steps.length, 1, '步骤', index => {
+    const step = program.steps[index];
+    return step.kind === 'local' ? localActions.find(a => a.id === step.action)?.label ?? step.action : step.scene || (step.kind === 'source' ? 'OBS 来源显隐' : 'OBS 切换场景');
+  });
   const custom = program.id.startsWith('custom:');
   const customItems = config.actions.filter(item => item.id.startsWith('custom:'));
   const position = customItems.findIndex(item => item.id === id);
@@ -130,16 +135,13 @@ export function Actions({ eventId, config, onChange, status, execute, notify, sa
 
   return <div className="bcast-section bcast-stack" data-unsaved={!!draft} data-entry="action">
     <div className="bcast-row">
-      <strong className="bcast-grow">动作编排</strong>
-      <small>{customItems.length} 个自定义</small>
-    </div>
-    <div className="bcast-row">
       <label className="bcast-grow">选择动作
-        <select disabled={!!draft} value={program.id} onChange={e => { setSelected(e.target.value); setConfirm(''); }}>
+        <select disabled={!!draft} value={program.id} onChange={e => { setSelected(e.target.value); range.change(0); setConfirm(''); }}>
           {draft && draft.id !== id && <option value={draft.id}>{stale ? '原动作已移除' : '新建动作'}</option>}
           {choices.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select>
       </label>
+      <small>{customItems.length} 个自定义</small>
       <button type="button" disabled={!!draft} onClick={() => edit({
         id: 'custom:' + crypto.randomUUID(), label: '', steps: [{ kind: 'local', action: 'show', delayMs: 0 }],
       })}>+ 动作</button>
@@ -155,13 +157,14 @@ export function Actions({ eventId, config, onChange, status, execute, notify, sa
     <p>本地步骤只在本软件内按默认执行，不会嵌套触发；「急停」始终生效且不能改写。</p>
     <datalist id={prefix + '-scenes'}>{status?.overview?.scenes.map(scene => <option key={scene} value={scene} />)}</datalist>
     <datalist id={prefix + '-inputs'}>{status?.overview?.inputs.map(item => <option key={item.name} value={item.name} />)}</datalist>
-    {program.steps.map((step, index) => <div className="bcast-step" key={index}>
+    {program.steps.map((step, index) => index === range.start && <div className="bcast-step" key={index}>
       <div className="bcast-row">
-        <strong className="bcast-grow">步骤 {String(index + 1).padStart(2, '0')}</strong>
+        <strong>步骤 {String(index + 1).padStart(2, '0')}</strong>
+        {range.picker}
         <button type="button" aria-label={`上移步骤 ${index + 1}`} disabled={!index}
-          onClick={() => steps(move(program.steps, index, -1))}><ArrowUp size={16} /></button>
+          onClick={() => { steps(move(program.steps, index, -1)); range.change(index - 1); }}><ArrowUp size={16} /></button>
         <button type="button" aria-label={`下移步骤 ${index + 1}`} disabled={index === program.steps.length - 1}
-          onClick={() => steps(move(program.steps, index, 1))}><ArrowDown size={16} /></button>
+          onClick={() => { steps(move(program.steps, index, 1)); range.change(index + 1); }}><ArrowDown size={16} /></button>
         <button type="button" aria-label={`删除步骤 ${index + 1}`} disabled={program.steps.length === 1}
           onClick={() => steps(program.steps.filter((_, i) => i !== index))}><Trash2 size={16} /></button>
       </div>
@@ -172,7 +175,7 @@ export function Actions({ eventId, config, onChange, status, execute, notify, sa
     {issue && <p className="bcast-alert" role="alert">{issue}</p>}
     <div className="bcast-row">
       <button type="button" disabled={program.steps.length >= maxSteps}
-        onClick={() => steps([...program.steps, { kind: 'local', action: 'show', delayMs: 0 }])}>+ 步骤</button>
+        onClick={() => { range.change(program.steps.length); steps([...program.steps, { kind: 'local', action: 'show', delayMs: 0 }]); }}>+ 步骤</button>
       {draft ? <>
         <button type="button" className="bcast-main" disabled={!!issue} onClick={apply}>应用步骤</button>
         <button type="button" onClick={() => edit(null)}>放弃</button>

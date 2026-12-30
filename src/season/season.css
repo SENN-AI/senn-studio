@@ -147,60 +147,6 @@
   border-color: var(--ss-accent);
 }
 .ss-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
-.ss-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-
-/* Unified recessed segmented control (Affordance #17) */
-.ss-segments {
-  display: inline-flex;
-  flex: none;
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--ss-line);
-  border-radius: calc(var(--radius, 6px));
-  background: var(--field, var(--ss-bg));
-}
-.ss-panel .ss-segments button {
-  min-height: 30px;
-  padding: 4px 10px;
-  border: 1px solid transparent;
-  border-radius: calc(var(--radius, 6px) - 3px);
-  background: transparent;
-  color: var(--ss-dim);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  box-shadow: none;
-}
-.ss-panel .ss-segments button:hover:not(:disabled) {
-  border-color: var(--ss-line);
-  background: var(--hover, #292929);
-  color: var(--ss-text);
-}
-.ss-panel .ss-segments button[aria-pressed="true"],
-.ss-panel .ss-segments button[aria-pressed="true"]:hover:not(:disabled) {
-  border-color: var(--edge, #555);
-  background: var(--key, #252525);
-  color: var(--ss-accent);
-  box-shadow: var(--key-shadow, none);
-}
-.ss-panel .ss-filters input[type="search"] {
-  flex: 1 1 72px;
-  width: auto;
-  min-width: 0;
-}
-.ss-panel .ss-date-focus {
-  flex: 0 1 auto;
-  min-height: 30px;
-  padding: 4px 10px;
-  border: 1px dashed var(--edge, var(--ss-line));
-  background: var(--key-subtle, transparent);
-  color: var(--ss-dim);
-  font-size: 12px;
-  font-weight: 550;
-  white-space: nowrap;
-  box-shadow: none;
-}
-
 /* Match list card rows (Affordance #8) */
 .ss-list { display: grid; gap: 5px; }
 .ss-panel .ss-list button {
@@ -304,6 +250,19 @@
 
 .ss-editor, .ss-schedule { border-radius: var(--radius, 12px); }
 .ss-schedule { gap: 14px; }
+.ss-navigation {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  gap: 6px;
+}
+.ss-navigation button { justify-self: start; }
+.ss-navigation button:last-child { justify-self: end; }
+.ss-day { font-weight: 650; border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
+.ss-day svg { width: 17px; height: 17px; }
+.ss-pages { font-size: 13px; color: var(--ss-dim); }
+.ss-pages button { white-space: nowrap; }
 .ss-schedule .ss-bar { flex-wrap: nowrap; }
 .ss-schedule .ss-bar select { flex: 1; text-overflow: ellipsis; }
 .ss-schedule .ss-match-actions button { flex: 1; white-space: nowrap; }
@@ -379,11 +338,6 @@
   .ss-schedule { order: 2; }
 }
 @container season (max-width: 480px) {
-  .ss-filters { align-items: stretch; }
-  .ss-segments { flex: 1 1 100%; }
-  .ss-panel .ss-segments button { flex: 1 1 0; padding-inline: 6px; }
-  .ss-panel .ss-filters input[type="search"] { flex-basis: 100%; }
-  .ss-panel .ss-date-focus { flex: 1 1 100%; }
   .ss-panel .ss-list button { grid-template-columns: minmax(0, 74px) minmax(0, 1fr) 40px; gap: 6px; padding: 9px 6px; }
   .ss-list strong { font-size: 14px; }
   .ss-panel .ss-bar .ss-grow { flex-basis: 100%; }

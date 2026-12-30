@@ -10,6 +10,7 @@ export type Run = {
   fadeIn: number;
   fadeOut?: number;
   seek?: number;
+  interruption?: { message: string; retrying: boolean; dismissed?: boolean };
 };
 
 function isCue(kind: Channel) {
@@ -50,13 +51,16 @@ export class MediaSession {
   }
 
   status(): MediaStatus {
+    const interruption = [...this.active.values()].find(run =>
+      run.interruption && (run.kind !== 'video' || (this.onAir && !this.hidden)))?.interruption;
     return {
       muted: this.cold || this.muted,
       cold: this.cold && !this.muted,
       inBreak: this.inBreak,
-      ducked: this.runs().some(run => isCue(run.kind)),
+      ducked: this.runs().some(run => isCue(run.kind) && !run.interruption),
       channels: {},
-      warning: this.warning,
+      warning: interruption && !interruption.dismissed ? interruption.message : this.warning,
+      playbackError: interruption?.message,
       warningId: this.warningId,
     };
   }
@@ -65,7 +69,8 @@ export class MediaSession {
     const { muted, ducked } = this.status();
     return this.runs().map(run => {
       const { kind, item } = run;
-      const playing = !isBreak(kind) || (this.inBreak && this.onAir && !this.hidden && (kind !== 'video' || hasHost));
+      const playing = (!run.interruption || run.interruption.retrying) &&
+        (kind !== 'video' || (this.inBreak && this.onAir && !this.hidden && hasHost));
       const gain = muted || !playing ? 0 : level(this.config, kind, item);
       const duck = ducked && (kind === 'bp' || isBreak(kind)) ? 0.2 : 1;
       return { run, gain, duck, playing };
@@ -82,10 +87,9 @@ export class MediaSession {
   }
 
   output(visible: boolean, template: string) {
-    const onAir = visible && template === 'holding';
-    if (onAir === this.onAir) return;
-    this.onAir = onAir;
-    if (onAir) this.hidden = false;
+    // The picture arrives before the take command. Only show/startBreak can
+    // release an explicit hide, after the destination video is known.
+    this.onAir = visible && template === 'holding';
   }
 
   private remove(voice: Run) {
@@ -99,10 +103,16 @@ export class MediaSession {
       if (tail.kind === kind && (!fade || voice)) this.remove(tail);
     }
     if (!voice) return;
-    if (!fade || !this.config.fadeOutMs) return this.remove(voice);
+    if (!fade || !this.config.fadeOutMs || voice.interruption) return this.remove(voice);
     this.active.delete(kind);
     this.tails.add(voice);
     voice.fadeOut = this.config.fadeOutMs;
+  }
+
+  interrupt(run: Run, reason: string) {
+    if (this.active.get(run.kind) !== run) return this.remove(run);
+    run.interruption = { message: `${names[run.kind]} · ${run.item.name} ${reason}`, retrying: false };
+    this.warningId++;
   }
 
   finish(voice: Run, failure?: string) {
@@ -136,7 +146,10 @@ export class MediaSession {
       return;
     }
     const current = this.active.get(kind);
-    if (current && (how === 'start' || (how === 'select' && id === current.item.id))) return;
+    if (current && (how === 'start' || (how === 'select' && id === current.item.id))) {
+      if (current.interruption) current.interruption.retrying = true;
+      return;
+    }
     const mode = kind === 'effect' ? 'once' : this.config.channels[kind].mode;
     const item = this.queues.get(kind)?.choose(available(this.config, kind), mode, how, id);
     if (!item) {
@@ -154,7 +167,15 @@ export class MediaSession {
     this.stop('holding', false);
   }
 
-  private startBreak(round: MediaCommand['value'], restart: boolean) {
+  private startBreak({ action, value: round, videoId }: MediaCommand) {
+    if (action === 'break:video' && this.inBreak && videoId) {
+      // A video take within a break must not seek, restart or unpause the music.
+      this.hidden = false;
+      this.round = round;
+      this.choose('video', 'select', videoId);
+      return;
+    }
+    const restart = action === 'restart:break';
     const fresh = restart || !this.inBreak || (round !== undefined && round !== this.round);
     this.hidden = false;
     if (fresh) {
@@ -164,7 +185,7 @@ export class MediaSession {
       this.queues.get('video')?.reset();
       this.stop('bp', true);
     }
-    if (available(this.config, 'video').length) this.choose('video', 'start');
+    if (available(this.config, 'video').length) this.choose('video', videoId ? 'select' : 'start', videoId);
     if (this.config.holdingSource === 'music') this.choose('holding', 'start');
   }
 
@@ -183,7 +204,8 @@ export class MediaSession {
     if (action === 'restart' || action === 'next' || action === 'previous') this.choose(kind, action);
   }
 
-  dispatch({ id, action, value }: MediaCommand) {
+  dispatch(command: MediaCommand) {
+    const { id, action, value } = command;
     if (!id || this.seen.has(id)) return false;
     this.seen.add(id);
     if(this.seen.size > 512)this.seen.delete(this.seen.values().next().value!);
@@ -217,14 +239,27 @@ export class MediaSession {
         this.operate('bp', 'play', value);
         break;
       case 'break':
+      case 'break:video':
       case 'restart:break':
-        this.startBreak(value, action === 'restart:break');
+        this.startBreak(command);
+        break;
+      case 'start:video':
+        if (this.onAir && !this.hidden && !this.active.has('video') && typeof value === 'string')
+          this.choose('video', 'select', value);
         break;
       case 'skip':
         this.choose('video', 'next');
         break;
+      case 'retry:video': {
+        const video = this.active.get('video');
+        if (video?.interruption && this.onAir && !this.hidden) video.interruption.retrying = true;
+        break;
+      }
       case 'dismiss':
         this.warning = '';
+        for (const run of this.active.values()) {
+          if (run.interruption) run.interruption.dismissed = true;
+        }
         break;
       default: {
         const direct = channels.find(kind => kind === action);

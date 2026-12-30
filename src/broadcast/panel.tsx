@@ -1,5 +1,7 @@
+import { useState } from 'react';
+import { useRange } from '../shared/RangePicker';
 import { Actions } from './actions';
-import { Connection, type Execute } from './connection';
+import { Connection, Diagnostic, Sources, type Execute } from './connection';
 import type { BroadcastStatus, PanelProps } from './model';
 import './panel.css';
 
@@ -7,6 +9,10 @@ const states = { pending: '等待', running: '执行中', success: '完成', fai
 
 function Receipt({ status, execute }: { status: BroadcastStatus | null; execute: Execute }) {
   const receipt = status?.receipt;
+  const range = useRange(receipt?.steps.length ?? 0, 1, '动作回执', index => {
+    const step = receipt!.steps[index];
+    return states[step.state] + ' · ' + step.label;
+  });
   if (!receipt && !status?.busy) return null;
   return <div className="bcast-section bcast-stack">
     <div className="bcast-row">
@@ -17,9 +23,10 @@ function Receipt({ status, execute }: { status: BroadcastStatus | null; execute:
         onClick={() => void execute('emergency')}>急停</button>}
     </div>
     <div aria-live="polite">
-      {receipt?.steps.map((step, index) => <div key={index} className="bcast-result">
+      {range.picker}
+      {receipt?.steps.slice(range.start, range.end).map((step, index) => <div key={index} className="bcast-result">
         <span key={step.state} className={step.state === 'failed' || step.state === 'running' ? 'bcast-alert' : ''}>{states[step.state]}</span>
-        <span>{index + 1}　{step.label}{step.error && <p className="bcast-alert">{step.error}</p>}</span>
+        <span>{range.start + index + 1}　{step.label}{step.error && <p className="bcast-alert">{step.error}</p>}</span>
       </div>)}
     </div>
     {(status?.canRetry || status?.canLocal) && <>
@@ -34,6 +41,12 @@ function Receipt({ status, execute }: { status: BroadcastStatus | null; execute:
 
 export function BroadcastPanel({ run, ...props }: PanelProps) {
   const { notify, status } = props;
+  const [tab, setTab] = useState('OBS 联动');
+  const overview = props.config.enabled && status?.connected ? status.overview : undefined;
+  const advanced = '高级：动作编排（常规直播无需配置）';
+  const views = ['OBS 联动', ...(overview ? ['当前场景', '浏览器来源'] : []),
+    ...(status?.receipt || status?.busy ? ['动作回执'] : []), advanced];
+  const view = views.includes(tab) ? tab : views[0];
   const execute: Execute = async (action, payload) => {
     try {
       await run(action, payload);
@@ -42,12 +55,17 @@ export function BroadcastPanel({ run, ...props }: PanelProps) {
     }
   };
   return <section className="bcast-panel" aria-label="OBS 与动作">
-    <Connection {...props} execute={execute} />
-    <Receipt status={status} execute={execute} />
-    <details className="broadcast-advanced">
-      <summary>高级：动作编排（常规直播无需配置）</summary>
-      <p className="broadcast-advanced-note">常规直播用直播台预设即可；仅需串多步、加延时或联动 OBS 场景时在此编排。</p>
+    <select aria-label="OBS 与动作" title="常规直播用直播台预设即可；仅需串多步、加延时或联动 OBS 场景时在此编排。" value={view} onChange={event => setTab(event.currentTarget.value)}>
+      {views.map(name => <option key={name}>{name}</option>)}
+    </select>
+    <div hidden={view !== 'OBS 联动'}><Connection {...props} execute={execute} /></div>
+    {overview && <>
+      <div hidden={view !== '当前场景'}><Diagnostic info={overview} /></div>
+      <div hidden={view !== '浏览器来源'}><Sources {...props} execute={execute} /></div>
+    </>}
+    <div hidden={view !== '动作回执'}><Receipt status={status} execute={execute} /></div>
+    <div className="broadcast-advanced" hidden={view !== advanced}>
       <Actions {...props} execute={execute} />
-    </details>
+    </div>
   </section>;
 }

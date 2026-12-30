@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { teamSnapshot } from '../shared/library.js';
 import type { LibraryState, Team } from '../shared/state.js';
-import { modes, sameTeam, statuses, type SeasonEvent, type SeasonMatch } from './model.js';
+import { modes, protectedDays, sameTeam, statuses, type SeasonEvent, type SeasonMatch } from './model.js';
 import { bpProblem, missingFields } from './projection.js';
 import { deriveBpCards } from '../shared/state.js';
 
@@ -65,8 +65,9 @@ type Props = {
 
 export function MatchEditor({ match, event, library, save, choose, openBp, bpEntry, remove }: Props) {
   const [request, setRequest] = useState<{ action: 'remove' | 'clear'; snapshot: string }>();
-  const confirm = request?.action;
-  if (request && request.snapshot !== JSON.stringify(match)) setRequest(undefined);
+  const canRemove = remove && !protectedDays(event.matches).has(match.date);
+  const confirm = request?.action === 'remove' && !canRemove ? undefined : request?.action;
+  if (request && (!confirm || request.snapshot !== JSON.stringify(match))) setRequest(undefined);
   function setConfirm(action?: 'remove' | 'clear') {
     setRequest(action && { action, snapshot: JSON.stringify(match) });
   }
@@ -148,7 +149,7 @@ export function MatchEditor({ match, event, library, save, choose, openBp, bpEnt
       <button onClick={confirm === 'remove' ? remove : clearBp}>{confirm === 'remove' ? '删除场次' : '清除 BP'}</button>
     </div> : <div className="ss-bar">
       <label className="ss-check"><input type="checkbox" checked={!!match.temporary} onChange={e => patch({ temporary: e.target.checked })} />临时场</label>
-      {remove && (
+      {canRemove && (
         <button
           className="ss-end ss-subtle"
           title="删除本场赛程与 BP（在播不变，可撤销）"

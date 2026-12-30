@@ -1,5 +1,5 @@
 import type { LibraryState } from '../shared/state.js';
-import { direction, includeTeams, keyOf, refreshTeam, statuses, type SeasonEvent, type SeasonMatch } from './model.js';
+import { dailyLimit, exceedsDailyLimit, fullDayMessage, direction, includeTeams, keyOf, refreshTeam, statuses, type SeasonEvent, type SeasonMatch } from './model.js';
 import { parseSchedule, type ScheduleInput } from './schedule-input.js';
 
 export type Decisions = Record<number, string>;
@@ -18,6 +18,7 @@ export type MergePreview = {
   rows: ScheduleChange[];
   errors: string[];
   untouched: number;
+  fullDaySkipped: number;
   next?: SeasonEvent;
 };
 
@@ -84,7 +85,7 @@ export function previewSchedule(
   try {
     input = parseSchedule(text, date, event, library);
   } catch (error) {
-    return { rows: [], errors: [error instanceof Error ? error.message : '无法解析赛程'], untouched: event.matches.length };
+    return { rows: [], errors: [error instanceof Error ? error.message : '无法解析赛程'], untouched: event.matches.length, fullDaySkipped: 0 };
   }
   const existing = event.matches.map(m => ({ ...m, teamA: refreshTeam(m.teamA, library), teamB: refreshTeam(m.teamB, library) }));
   const lookup = new Map<string, SeasonMatch[]>();
@@ -105,22 +106,42 @@ export function previewSchedule(
     return compareRow(row, (counts.get(key) ?? 0) > 1, lookup.get(key) ?? [], decisions[row.line], seed);
   });
   const updates = new Map<string, SeasonMatch>();
-  const additions: SeasonMatch[] = [];
+  const changed = new Set<string>();
   const errors: string[] = [];
   const ids = new Set(existing.map(m => m.id));
-  for (const { after, before, line } of rows) {
+  for (const { after, before, line, action } of rows) {
     if (!after) continue;
     if (before) {
       if (updates.has(before.id)) errors.push(`第 ${line} 行重复指定了同一场，请改选或跳过`);
       updates.set(before.id, after);
+      if (action === '更新') changed.add(before.id);
     } else {
       if (ids.has(after.id)) errors.push('场次编号冲突，请重新预检');
       ids.add(after.id);
-      additions.push(after);
     }
   }
-  const preview = { rows, errors, untouched: existing.length - updates.size };
+  const matches = event.matches.map(m => updates.get(m.id) ?? m);
+  if (exceedsDailyLimit(event.matches, matches)) errors.push(fullDayMessage);
+  const totals = new Map<string, number>();
+  for (const item of matches) totals.set(item.date, (totals.get(item.date) ?? 0) + 1);
+  const additions: SeasonMatch[] = [];
+  let fullDaySkipped = 0;
+  for (const row of rows) {
+    if (!row.after || row.before) continue;
+    const count = totals.get(row.after.date) ?? 0;
+    if (count >= dailyLimit) {
+      fullDaySkipped++;
+      row.action = '跳过';
+      row.choice = 'skip';
+      row.reason = fullDayMessage;
+      delete row.after;
+    } else {
+      additions.push(row.after);
+      totals.set(row.after.date, count + 1);
+    }
+  }
+  const preview = { rows, errors, untouched: existing.length - changed.size, fullDaySkipped };
   if (errors.length || rows.some(r => r.action === '待确认')) return preview;
-  const matches = [...event.matches.map(m => updates.get(m.id) ?? m), ...additions];
+  matches.push(...additions);
   return { ...preview, next: { ...event, matches, teamIds: includeTeams(event, additions) } };
 }

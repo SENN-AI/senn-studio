@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { activeEvent, importContext, prepareOnlyMatch, type SeasonBook } from '../season/model'
+import { activeEvent, exceedsDailyLimit, fullDayMessage, importContext, prepareOnlyMatch, removesProgram, type SeasonBook } from '../season/model'
 import { actionContext, appendUploads, immediateStop, mixerContext, usesSyncedOutput, type Snapshot, type Studio } from './model'
+import { monitorInterval } from './output-status'
 import { monitorScene } from './window-data'
 import type { MediaStatus, MediaCommand, Channel, Track } from '../media/model'
 import type { BroadcastStatus } from '../broadcast/model'
@@ -35,6 +36,7 @@ export type Monitor = Pick<
   connected: number
   liveMediaMatches: boolean
   media: MediaStatus | null
+  videoUrl?: string
   signal: number
   receipt: null | {
     signal: number
@@ -114,7 +116,6 @@ export function useDirector(
   initialUndo: UndoEntry[],
   saveSession: (history: UndoEntry[]) => string | false | undefined,
   preview = 'matchup',
-  mini = false,
 ) {
   const previewKey = useRef(preview)
   useLayoutEffect(() => {
@@ -143,7 +144,8 @@ export function useDirector(
   const [online, connect] = useState(false)
   const [saving, mark] = useState(false)
   const [importError, setImportError] = useState('')
-  const [importing, setImporting] = useState(false)
+  const [submission, setSubmission] = useState<'import' | 'delete'>()
+  const importing = submission !== undefined
   const committing = useRef(false)
   const returnToInput = useRef(false)
   useLayoutEffect(() => {
@@ -300,7 +302,7 @@ export function useDirector(
     }
   }
   async function reload(force = false, seq = requestSeq.current) {
-    const next = force ? await readAfterConfirmation() : await api<Snapshot>(mini ? 'studio?view=mini' : 'studio')
+    const next = force ? await readAfterConfirmation() : await api<Snapshot>('studio')
     if (!force && seq !== requestSeq.current) return
     if (!force && (committing.current || dirty.current || version.current > next.revision)) return
     if (force) held.current = undefined
@@ -436,10 +438,10 @@ export function useDirector(
     window.clearTimeout(scheduled.current)
     scheduled.current = window.setTimeout(() => void flush().catch(() => {}), 350)
   }
-  async function submitImport(book: SeasonBook) {
+  async function submitSchedule(book: SeasonBook, operation: 'import' | 'delete') {
     if (!state || committing.current) return false
     committing.current = true
-    setImporting(true)
+    setSubmission(operation)
     setImportError('')
     const origin = state.studio
     const event = activeEvent(origin.book)
@@ -450,7 +452,7 @@ export function useDirector(
         const sent = current.current!
         const latest = activeEvent(sent.studio.book)
         if (importContext(event, origin.library) !== importContext(latest, sent.studio.library))
-          throw Error('比赛资料已变更，输入已保留。请重新核对。')
+          throw Error(operation === 'delete' ? '场次已变更，请核对后再删除。' : '比赛资料已变更，输入已保留。请重新核对。')
         const studio = combineStudio(origin, { ...origin, book }, sent.studio)
         const next = await api<Snapshot>(
           'studio',
@@ -467,7 +469,7 @@ export function useDirector(
       return false
     } finally {
       committing.current = false
-      setImporting(false)
+      setSubmission(undefined)
       if (!returnToInput.current) retrySleep()
       void refresh()
     }
@@ -486,6 +488,12 @@ export function useDirector(
     if (!prev || !current.current) return
     try {
       const reverted = combineStudio(prev.after, prev.before, current.current.studio)
+      if (removesProgram(current.current.studio.book, reverted.book, monitor?.live ?? current.current.live))
+        return notify('在播场次不能删除，请先切换或隐藏画面')
+      for (const event of reverted.book.events) {
+        const original = current.current.studio.book.events.find(e => e.id === event.id)
+        if (exceedsDailyLimit(original?.matches ?? [], event.matches)) return notify(fullDayMessage)
+      }
       change(reverted, false)
       notify('已撤销上一步修改，在播画面不变')
       undo.current.pop()
@@ -541,7 +549,7 @@ export function useDirector(
     notify('已保存')
   }
   async function prepare(context: (studio: Studio) => unknown) {
-    if (committing.current) throw Error('正在写入导入内容，请稍后再试')
+    if (committing.current) throw Error('正在保存赛程，请稍后再试')
     const prepared = current.current?.studio
     await flush()
     if (held.current) throw Error('另一窗口已切换赛事，请先完成或放弃当前输入。')
@@ -555,7 +563,7 @@ export function useDirector(
   async function run(action: string, payload: Record<string, unknown> = {}, shortcut = false): Promise<unknown> {
     if (exiting.current && action !== 'emergency') return
     activeActions.current++
-    const fast = immediateStop(current.current?.studio, action)
+    const fast = (action === 'hide' && payload.previewOnly === true) || immediateStop(current.current?.studio, action)
     if (action === 'emergency' || (action === 'hide' && fast)) {
       cancel.current++
       answer(false)
@@ -564,7 +572,11 @@ export function useDirector(
     const epoch = actionEpoch.current
     const liveRevision = displayed.current
     try {
-      if (!fast) await prepare((studio) => payload.hidden ? studio : actionContext(studio, action))
+      // The desk takes the rendered preview, even when an old macro maps its name to a cue.
+      const preview = payload.previewOnly === true && !fast
+      if (preview && state?.revision !== version.current)
+        throw Error('准备内容已改变，请核对预览后重新播出')
+      if (!fast) await prepare((studio) => payload.hidden || preview ? studio : actionContext(studio, action))
       const studio = current.current?.studio
       const target = action === 'custom' ? String(payload.id) : action
       const display = studio && !payload.hidden && usesSyncedOutput(studio, target)
@@ -656,12 +668,17 @@ export function useDirector(
     }
   }
   async function copyOutput() {
-    if (!monitor?.outputUrl) return notify('等待本机服务就绪后获取源地址')
+    if (!monitor?.outputUrl) {
+      notify('等待本机服务就绪后获取源地址')
+      return false
+    }
     try {
-      await navigator.clipboard.writeText(monitor.outputUrl)
+      await desktop.command('copy-output', monitor.outputUrl)
       notify('已复制 OBS 来源地址')
+      return true
     } catch {
-      notify('剪贴板不可用，请手动复制上方源地址')
+      notify('剪贴板不可用，请到「设置 → 开播连接」手动复制')
+      return false
     }
   }
   function act(action: string, params?: Record<string, unknown>) {
@@ -671,11 +688,15 @@ export function useDirector(
   useLayoutEffect(() => {
     if (loaded) void desktop.command('controls-loaded')
   }, [loaded])
+  const pollMs = monitorInterval(online ? monitor?.live : undefined, monitor?.videoUrl)
   useEffect(() => {
-    void refresh()
     const timer = window.setInterval(() => {
       if (!document.hidden || !current.current) void refresh(true)
-    }, 1200)
+    }, pollMs)
+    return () => window.clearInterval(timer)
+  }, [pollMs])
+  useEffect(() => {
+    void refresh()
     const onVisible = () => {
       if (!document.hidden) void refresh()
     }
@@ -749,7 +770,6 @@ export function useDirector(
       return true
     })
     return () => {
-      window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
       unsubscribe()
     }
@@ -793,7 +813,8 @@ export function useDirector(
     undoCount,
     undoChangesEvent: undo.current.at(-1)?.before.book.activeId !== state?.studio.book.activeId,
     importing,
-    submitImport,
+    removing: submission === 'delete',
+    submitSchedule,
     importError,
     clearImportError: () => setImportError(''),
     question,

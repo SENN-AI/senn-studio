@@ -8,7 +8,7 @@ import { until } from './desktop-harness.mjs'
 
 export async function cueDuringSave({ w, call, monitor, action, log }) {
   const button = (name) => w.getByRole('button', { name, exact: true })
-  await button('赛程').click()
+  await button('编辑场次').click()
   let release
   const saveAllowed = new Promise((resolve) => { release = resolve })
   let held
@@ -23,8 +23,10 @@ export async function cueDuringSave({ w, call, monitor, action, log }) {
   await w.route('**/api/studio', holdSave)
   try {
     await w.getByLabel('内部备注', { exact: true }).fill('本次暂停')
-    await button('直播台').click()
-    await button('播暂停曲').click()
+    const schedule = w.getByRole('dialog', { name: '编辑场次', exact: true })
+    await schedule.getByRole('button', { name: '关闭', exact: true }).click()
+    await schedule.waitFor({ state: 'hidden' })
+    await w.locator('.cspl-media-strip[aria-label="暂停"]').getByRole('button', { name: '播放' }).click()
     await until(() => !!held, '暂停曲等待保存')
     const { revision, studio } = await call('studio')
     studio.book.events[0].matches[1].note = '另一场的备注'

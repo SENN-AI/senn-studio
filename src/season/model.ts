@@ -57,6 +57,14 @@ export function refreshTeam(team: Team, library: LibraryState): Team {
   return found ? { ...team, ...teamSnapshot(found) } : team;
 }
 
+// Abbreviate a fixture only when the two on-screen names remain distinct.
+export function teamLabel(team: Pick<Team, 'name' | 'shortName'>, opponent: Pick<Team, 'name' | 'shortName'>) {
+  const label = team.shortName?.trim() || team.name;
+  const other = opponent.shortName?.trim() || opponent.name;
+  if (!team.name.trim()) return '待定';
+  return keyOf(label) === keyOf(other) ? team.name : label;
+}
+
 export function sameTeam(a: Team, b: Team) {
   if (a.libraryId && b.libraryId) return a.libraryId === b.libraryId;
   return !!keyOf(a.name) && keyOf(a.name) === keyOf(b.name);
@@ -89,8 +97,44 @@ export function includeTeams(event: SeasonEvent, matches: SeasonMatch[]) {
   return [...ids];
 }
 
+// The preview can change while an older snapshot is still visible on the output.
+type Program = { eventId: string; visible: boolean; revision: number; match: Match };
+export function programMatchId(eventId: string, live: Program) {
+  return live.visible && live.revision > 0 && live.eventId === eventId ? live.match.id : undefined;
+}
+
+export function removesProgram(before: SeasonBook, next: SeasonBook, live: Program) {
+  if (!live.visible || !live.revision) return false;
+  const includes = (book: SeasonBook) => book.events.find(e => e.id === live.eventId)?.matches.some(m => m.id === live.match.id);
+  return !!includes(before) && !includes(next);
+}
+
+export const dailyLimit = 4;
+export const fullDayMessage = '每天最多4场';
+
+export function dayFull(matches: SeasonMatch[], date: string) {
+  return matches.filter(m => m.date === date).length >= dailyLimit;
+}
+
+// Restoring a deletion on an over-limit archive day would violate the daily cap.
+export function protectedDays(matches: SeasonMatch[]) {
+  const counts = new Map<string, number>();
+  for (const m of matches) counts.set(m.date, (counts.get(m.date) ?? 0) + 1);
+  return new Set([...counts].filter(([, count]) => count > dailyLimit).map(([date]) => date));
+}
+
+// Archived days can already contain more than four fixtures. Preserve those
+// identities, but never let another fixture enter a full day.
+export function exceedsDailyLimit(before: SeasonMatch[], after: SeasonMatch[]) {
+  const dates = new Map(before.map(m => [m.id, m.date]));
+  const totals = new Map<string, number>();
+  for (const m of after) totals.set(m.date, (totals.get(m.date) ?? 0) + 1);
+  return after.some(m => dates.get(m.id) !== m.date && totals.get(m.date)! > dailyLimit);
+}
+
 export function setMatch(event: SeasonEvent, match: SeasonMatch): SeasonEvent {
-  const exists = event.matches.some(item => item.id === match.id);
+  const exists = event.matches.find(item => item.id === match.id);
+  if (exists?.date !== match.date && dayFull(event.matches, match.date)) return event;
   return {
     ...event,
     teamIds: includeTeams(event, [match]),

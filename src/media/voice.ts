@@ -3,6 +3,8 @@ import { Ramp } from './ramp';
 
 type Events = {
   update: (immediate: boolean) => void;
+  playing: () => void;
+  interrupted: (reason: string) => void;
   finish: (voice: Voice, failure?: string) => void;
 };
 
@@ -17,7 +19,7 @@ export class Voice {
   private fade = new Ramp();
   private duckRamp = new Ramp();
   private gain = 0;
-  private envelope = 0;
+  private envelope: number;
   private duck = 1;
   private duckTarget = 1;
   fading = false;
@@ -26,17 +28,28 @@ export class Voice {
     const media = document.createElement(kind === 'video' ? 'video' : 'audio');
     if (media instanceof HTMLVideoElement) media.playsInline = true;
     this.media = media;
+    // A zero-volume start can discard the first decoded buffer before playing fires.
+    this.envelope = fadeIn === 0 ? 1 : 0;
     media.muted = true;
     media.volume = 0;
     media.onplaying = () => {
-      if (!this.running || this.stopped) return;
+      if (!this.running || this.stopped || media.paused) return;
       this.pending = false;
       window.clearTimeout(this.timeout);
       if (!this.started && !this.fading) {
         this.started = true;
         this.fadeTo(1, this.fadeIn);
       }
-      events.update(true);
+      events.playing();
+    };
+    media.onpause = () => {
+      // Chromium can resolve play() and subsequently pause an audible fade-in.
+      // Ignore a queued pause after reattachment and the pause preceding ended.
+      if (!this.running || this.stopped || !media.paused || media.ended || media.error) return;
+      this.fade.cancel();
+      this.started = false;
+      this.envelope = this.fadeIn === 0 ? 1 : 0;
+      events.interrupted('播放失败');
     };
     media.onwaiting = () => {
       if (this.running && !this.pending) {
@@ -80,7 +93,8 @@ export class Voice {
     if (!this.media.hasAttribute('src')) this.media.src = this.item.url;
     void this.media.play().catch(error => {
       if (attempt !== this.attempt || this.stopped) return;
-      this.fail(error.name === 'NotAllowedError' ? '输出页阻止自动播放，请检查 OBS 浏览器来源音频设置' : '播放失败');
+      if (error.name === 'NotAllowedError') this.events.interrupted('输出页阻止自动播放，请检查 OBS 浏览器来源音频设置');
+      else this.fail('播放失败');
     });
   }
 
@@ -123,13 +137,13 @@ export class Voice {
   }
 
   snapshot(): Playback {
-    const { currentTime, duration, volume } = this.media;
+    const { currentTime, duration, volume, paused } = this.media;
     return {
       id: this.item.id, name: this.item.name,
-      state: this.fading ? 'fading' : !this.running ? 'paused' : this.pending ? 'loading' : 'playing',
+      state: this.fading ? 'fading' : !this.running ? 'paused' : this.pending ? 'loading' : paused ? 'paused' : 'playing',
       position: Number.isFinite(currentTime) ? currentTime : 0,
       duration: Number.isFinite(duration) ? duration : 0,
-      gain: this.running ? Math.round(volume * 100) : 0,
+      gain: this.running && !paused ? Math.round(volume * 100) : 0,
     };
   }
 
@@ -140,7 +154,7 @@ export class Voice {
     this.duckRamp.cancel();
     window.clearTimeout(this.timeout);
     const media = this.media;
-    media.onplaying = media.onwaiting = media.ontimeupdate = media.onerror = media.onended = null;
+    media.onpause = media.onplaying = media.onwaiting = media.ontimeupdate = media.onerror = media.onended = null;
     media.muted = true;
     media.pause();
     media.removeAttribute('src');

@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { FixtureTeams } from '../director/FixtureTeams.js';
 import type { LibraryState } from '../shared/state.js';
 import { draftSaveFeedback, type DraftSaveState } from '../shared/save-feedback.js';
 import {
-  activeEvent, chooseCurrent, emptyMatch, keyOf, newEvent, ordered, prepareOnlyMatch, refreshTeam, schedulePage, setMatch, statuses,
+  activeEvent, chooseCurrent, emptyMatch, newEvent, ordered, prepareOnlyMatch, refreshTeam, schedulePage,
+  setMatch, dailyLimit, dayFull, fullDayMessage, resolveTeam, sameTeam,
   updateEvent, type SeasonBook, type SeasonEvent, type SeasonMatch,
 } from './model.js';
-import { bpProblem, missingFields } from './projection.js';
+import { bpProblem } from './projection.js';
 import { EventSettings, type SettingsAction } from './event-settings.js';
 import { fixture, identity, MatchEditor } from './match-editor.js';
 import { BpImport, ScheduleImport } from './imports.js';
 import { MatchTabs, type TabSession } from './match-tabs.js';
+import { StudioDialog } from '../director/Dialogs.js';
 import './season.css';
 
 export type SeasonPanelProps = {
@@ -17,35 +21,88 @@ export type SeasonPanelProps = {
   initialTabs?: TabSession;
   removedTabs?: TabSession[];
   rememberTabs?: (session: TabSession) => void;
-  popOut?: () => void;
+  management?: boolean;
   leaveEditor?: () => Promise<boolean>;
   history?: React.ReactNode;
+  desk?: {
+    programId?: string;
+    showing?: boolean;
+    preview?: () => void;
+    editing: boolean;
+    importing: boolean;
+    edit: (open: boolean) => void;
+    stop: () => void;
+    import: (mode: 'schedule' | 'bp', date: string) => void;
+    feedback: React.ReactNode;
+  };
   library: LibraryState;
-  onChange: (next: SeasonBook, reviewedImport?: boolean) => Promise<boolean>;
+  onChange: (next: SeasonBook, operation?: 'import' | 'delete') => Promise<boolean>;
   notify: (msg: string) => void;
   saveState?: DraftSaveState;
 };
 
 type View = 'list' | 'schedule' | 'bp' | 'quick' | SettingsAction;
-type Scope = 'today' | 'upcoming' | 'all';
-type Filter = { scope: Scope; date: string; page: number; query: string };
-const allDates = '*';
-const emptyFilter: Filter = { scope: 'all', date: allDates, page: 0, query: '' };
-const quickFilters: Array<[Scope, string]> = [['today', '今日'], ['upcoming', '待开赛'], ['all', '全部']];
-function today() {
-  const now = new Date();
+type Position = { date: string; page: number };
+
+function today(now = new Date()) {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
-function showDate(date: string, page: number): Filter {
-  return date === today()
-    ? { ...emptyFilter, scope: 'today', page }
-    : { ...emptyFilter, date, page };
+// Recheck on wake as a hidden desktop window can have its timers suspended.
+export function watchScheduleDay(initial: string, change: (date: string) => void) {
+  let day = initial;
+  let timer: ReturnType<typeof setTimeout>;
+  function check() {
+    clearTimeout(timer);
+    const now = new Date();
+    const date = today(now);
+    if (day !== date) {
+      day = date;
+      change(day);
+    }
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    timer = setTimeout(check, midnight.getTime() - now.getTime());
+  }
+  check();
+  window.addEventListener('focus', check);
+  document.addEventListener('visibilitychange', check);
+  return () => {
+    clearTimeout(timer);
+    window.removeEventListener('focus', check);
+    document.removeEventListener('visibilitychange', check);
+  };
 }
 
-function locate(matches: SeasonMatch[], match: SeasonMatch): Filter {
+export function scheduleDateLabel(date: string) {
+  if (!date) return '日期待定';
+  const local = new Date(date + 'T12:00');
+  return `${local.getMonth() + 1}月${local.getDate()}日 周${'日一二三四五六'[local.getDay()]}`;
+}
+
+// Browse match days independently of the four-fixture pages, including today and undated games.
+export function scheduleListPage(matches: SeasonMatch[], day: string, position?: Position) {
+  const days = new Map<string, SeasonMatch[]>([[day, []]]);
+  for (const item of matches) {
+    const group = days.get(item.date);
+    if (group) group.push(item);
+    else days.set(item.date, [item]);
+  }
+  const dates = [...days.keys()].sort((a, b) => a === b ? 0 : !a ? 1 : !b ? -1 : a.localeCompare(b));
+  const date = position && days.has(position.date) ? position.date : day;
+  const index = dates.indexOf(date);
+  const filtered = days.get(date)!;
+  const pages = Math.max(1, Math.ceil(filtered.length / 4));
+  const page = position?.date === date ? Math.min(position.page, pages - 1) : 0;
+  const previousDate = index > 0 ? { date: dates[index - 1], page: 0 } : undefined;
+  const nextDate = index + 1 < dates.length ? { date: dates[index + 1], page: 0 } : undefined;
+  const previous = page ? { date, page: page - 1 } : undefined;
+  const next = page + 1 < pages ? { date, page: page + 1 } : undefined;
+  return { date, filtered, page, pages, visible: filtered.slice(page * 4, page * 4 + 4), previous, next, previousDate, nextDate };
+}
+
+function locate(matches: SeasonMatch[], match: SeasonMatch): Position {
   const index = matches.filter(item => item.date === match.date).findIndex(item => item.id === match.id);
-  return showDate(match.date, Math.max(0, Math.floor(index / 4)));
+  return { date: match.date, page: Math.max(0, Math.floor(index / 4)) };
 }
 
 export function scheduleDisplayPage(
@@ -95,23 +152,6 @@ export function pinScheduleTarget(
   return { schedule, message: draftSaveFeedback('已将当前页设为「今日赛程」预告页', saveState) };
 }
 
-function dateKeywords(date: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
-  const [year, month, day] = date.split('-');
-  const m = Number(month);
-  const d = Number(day);
-  return [
-    date, `${year}/${month}/${day}`, `${year}年${m}月${d}日`,
-    `${m}/${d}`, `${month}月${day}日`, `${m}月${d}日`, `${m}月${d}`,
-  ].join(' ');
-}
-
-function searchable(m: SeasonMatch, library: LibraryState) {
-  const aliases = library.teams.filter(t => t.id === m.teamA.libraryId || t.id === m.teamB.libraryId)
-    .flatMap((t: { aliases?: string[]; name: string }) => t.aliases ?? []);
-  return keyOf([identity(m), m.stage ?? '', dateKeywords(m.date), m.note, ...aliases].join(' '));
-}
-
 function PendingBp({ label, text, reason, reopen, discard, notify }: {
   label: string; text: string; reason: string; reopen?: () => void; discard: () => void; notify: (msg: string) => void;
 }) {
@@ -142,7 +182,50 @@ function PendingBp({ label, text, reason, reopen, discard, notify }: {
   </section>;
 }
 
-function Workspace({ book, library, onChange, notify, saveState, event, initialTabs, removedTabs = [], rememberTabs, popOut, history, leaveEditor }: SeasonPanelProps & { event: SeasonEvent }) {
+function AddMatchDialog({ date, event, library, full, add, cancel, stop }: {
+  date: string;
+  event: SeasonEvent;
+  library: LibraryState;
+  full: boolean;
+  add: (match: SeasonMatch) => void;
+  cancel: () => void;
+  stop: () => void;
+}) {
+  const [error, setError] = useState('');
+  return <StudioDialog mode="desk" title={'增加场次 · ' + (date || '日期待定')} cancel={cancel} stop={stop}>
+    <form className="day-create" data-keep-awake="true" onChange={() => setError('')} onSubmit={e => {
+      e.preventDefault();
+      if (full) return;
+      const fields = new FormData(e.currentTarget);
+      const match = emptyMatch(crypto.randomUUID(), date, event.defaultMode, event.defaultStage);
+      match.time = String(fields.get('time'));
+      try {
+        for (const side of ['teamA', 'teamB'] as const) {
+          const name = String(fields.get(side)).trim();
+          if (name) match[side] = resolveTeam(name, library, match[side].id);
+        }
+      } catch (reason) {
+        return setError((reason as Error).message);
+      }
+      if (sameTeam(match.teamA, match.teamB)) return setError('左右队不能相同');
+      add(match);
+    }}>
+      <label>开赛时间<input type="time" name="time" /></label>
+      <div className="day-pair">
+        <label>左队<input name="teamA" list="day-teams" placeholder="待定" /></label>
+        <label>右队<input name="teamB" list="day-teams" placeholder="待定" /></label>
+      </div>
+      <datalist id="day-teams">{library.teams.map(team => <option key={team.id} value={team.name} />)}</datalist>
+      {full || error ? <small role="alert">{full ? fullDayMessage : error}</small>
+        : <small>点「添加场次」后占用名额。时间、队名可留空待定。</small>}
+      <footer><button type="button" onClick={cancel}>取消</button>
+        <button type="submit" className="primary" disabled={full}>添加场次</button></footer>
+    </form>
+  </StudioDialog>;
+}
+
+function Workspace({ book, library, onChange, notify, saveState, event, initialTabs, removedTabs = [], rememberTabs, management, history, leaveEditor, desk }: SeasonPanelProps & { event: SeasonEvent }) {
+  const [adding, setAdding] = useState<string>();
   const [view, setView] = useState<View>('list');
   const [bpTarget, setBpTarget] = useState<SeasonMatch>();
   const matches = ordered(event.matches).map(m => ({
@@ -152,20 +235,19 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
   const scheduleImport = useRef<HTMLButtonElement>(null);
   const current = matches.find(m => m.id === event.currentId);
   const schedule = schedulePage(event);
-  const dates = [...new Set(matches.map(m => m.date))];
-  const [filter, setFilter] = useState<Filter>(() => {
-    if (dates.includes(today())) return { ...emptyFilter, scope: 'today' };
-    return emptyFilter;
-  });
-  const initialFilter = useRef(filter);
-  const filteredView = !!filter.query || filter.date !== initialFilter.current.date ||
-    filter.scope !== initialFilter.current.scope || filter.page !== initialFilter.current.page;
-  const [session, setSession] = useState<TabSession>(() => {
-    if (initialTabs?.eventId === event.id) return initialTabs;
+  const [day, setDay] = useState(today);
+  const [position, setPosition] = useState<Position>();
+  const [quickDate, setQuickDate] = useState(day);
+  useEffect(() => management ? undefined : watchScheduleDay(day, date => {
+    setDay(date);
+    setPosition({ date, page: 0 });
+  }), [day, management]);
+  function startSession(): TabSession {
     const ids = [...new Set([...(current ? [current.id] : []), ...schedule.matches.map(m => m.id)])];
     if (!ids.length && matches.length) ids.push(matches[0].id);
     return { eventId: event.id, ids, active: ids[0] };
-  });
+  }
+  const [session, setSession] = useState<TabSession>(() => initialTabs?.eventId === event.id ? initialTabs : startSession());
   const byId = new Map(matches.map(item => [item.id, item]));
   const tabs = session.ids.flatMap(id => byId.get(id) ?? []);
   const selected = tabs.find(item => item.id === session.active) ?? tabs[0];
@@ -191,27 +273,10 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
     ids.splice(index, 1);
     changeTabs(ids, selected?.id === id ? ids[index] ?? ids[index - 1] : selected?.id);
   }
-  const query = keyOf(filter.query);
-  const todayDate = today();
-  const viewDate = filter.date !== allDates ? filter.date : filter.scope === 'today' ? todayDate : null;
-  const date = viewDate ?? todayDate;
-  const filtered = matches.filter(item => {
-    if (query && !searchable(item, library).includes(query)) return false;
-    if (viewDate !== null) return item.date === viewDate;
-    if (filter.scope === 'upcoming') return item.status !== 'finished' || missingFields(item).length > 0;
-    return true;
-  });
-  const pages = Math.max(1, Math.ceil(filtered.length / 4));
-  const page = Math.min(filter.page, pages - 1);
-  const visible = filtered.slice(page * 4, page * 4 + 4);
-  const scheduleTargetPage = scheduleDisplayPage(matches, schedule);
-  const isSchedule = scheduleTargetPage !== undefined && !query && viewDate !== null &&
-    schedule.date === viewDate && page === scheduleTargetPage;
-  const canPinSchedule = !isSchedule && !!visible.length && !query && viewDate !== null;
-  const todayEmpty = !!matches.length && !filter.query && filter.date === allDates &&
-    filter.scope === 'today' && !matches.some(item => item.date === todayDate);
-  const showItemDate = viewDate === null;
-  const changeFilter = (patch: Partial<Filter>) => setFilter({ ...filter, page: 0, ...patch });
+  const date = position?.date ?? current?.date ?? (matches.some(item => item.date === day) ? day : matches[0]?.date ?? day);
+  const filtered = matches.filter(m => m.date === date);
+  const full = filtered.length >= dailyLimit;
+  const dates = [...new Set([day, date, ...matches.map(m => m.date)])].sort();
   const save = (value: SeasonEvent) => onChange(updateEvent(book, value));
   const close = () => {
     setView('list');
@@ -239,11 +304,16 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
   function focus(value: SeasonEvent, matchId: string | undefined, clearPaste = false) {
     const match = value.matches.find(item => item.id === matchId);
     if (!match) return;
-    openTab(match.id, clearPaste);
-    setFilter(locate(ordered(value.matches), match));
+    const peers = ordered(value.matches).filter(item => item.date === match.date);
+    if (desk && !desk.editing && peers.length <= dailyLimit) {
+      // Keep pending BP text in the session when switching to another day's fixtures.
+      remember({ ...session, active: match.id, ids: peers.map(item => item.id),
+        paste: clearPaste ? { ...paste, [match.id]: '' } : paste });
+    } else openTab(match.id, clearPaste);
+    setPosition(locate(ordered(value.matches), match));
   }
   async function apply(value: SeasonEvent, matchId: string | undefined, message: string) {
-    if (!await onChange(prepareOnlyMatch(updateEvent(book, value)), true)) return;
+    if (!await onChange(prepareOnlyMatch(updateEvent(book, value)), 'import')) return;
     focus(value, matchId, view === 'list');
     if (!tabs.length && matchId) {
       const targetDate = value.matches.find(m => m.id === matchId)?.date;
@@ -253,24 +323,29 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
     close();
     notify(message);
   }
-  function add(temporary: boolean) {
-    const match = { ...emptyMatch(crypto.randomUUID(), date, event.defaultMode, event.defaultStage), temporary };
+  async function add(match: SeasonMatch) {
     const value = setMatch(event, match);
-    onChange(prepareOnlyMatch(updateEvent(book, value)));
+    if (value === event || !await onChange(chooseCurrent(updateEvent(book, value), match.id))) return;
+    setAdding(undefined);
+    desk?.preview?.();
     focus(value, match.id);
-    close();
   }
   function edit(item: SeasonMatch) {
     const value = setMatch(event, item);
+    if (value === event) return notify(fullDayMessage);
     save(value);
     if (item.date !== selected?.date) focus(value, item.id);
   }
-  function remove(id: string) {
-    const remaining = matches.filter(m => m.id !== id);
+  async function remove(id: string) {
+    if (id === desk?.programId) return;
     const value = { ...event, matches: event.matches.filter(m => m.id !== id), currentId: event.currentId === id ? '' : event.currentId };
-    save(value);
+    // Use the serialized write and its single undo entry. Keep the row if the service rejects a late take.
+    if (!await onChange(updateEvent(book, value), 'delete')) return;
     closeTab(id);
-    if (!remaining.length) setFilter(emptyFilter);
+    if (!desk?.editing) {
+      setPosition({ date, page: 0 });
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.day-pick, .day-actions button:enabled')?.focus());
+    }
     notify('已删除该场次，当前在播画面不变（可撤销）');
   }
   async function acceptSettings(value: SeasonEvent) {
@@ -281,41 +356,98 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
     notify(draftSaveFeedback(view === 'settings' ? '赛事设置已应用到草稿' : '已新建并切换准备赛事', saveState));
   }
   const importProps = { event, library, date, apply, cancel };
+  function subpage(title: string, content: React.ReactNode) {
+    return desk ? <StudioDialog mode="import" title={title} stop={desk.stop} cancel={cancel}>
+      {desk.feedback}
+      <div style={{ display: 'contents' }} inert={desk.importing}>{content}</div>
+    </StudioDialog> : content;
+  }
   if (view === 'settings' || view === 'new' || view === 'copy') {
-    return <EventSettings action={view} event={event} library={library} accept={acceptSettings} cancel={cancel} />;
+    return subpage('赛事设置', <EventSettings action={view} event={event} library={library} accept={acceptSettings} cancel={cancel} />);
   }
   if (view === 'schedule') return <ScheduleImport {...importProps} />;
   if (view === 'quick' || view === 'bp') {
     const target = view === 'bp' && bpTarget ? byId.get(bpTarget.id) ?? bpTarget : undefined;
-    return <BpImport {...importProps} match={target} />;
+    return subpage('导入BP', <BpImport {...importProps} date={view === 'quick' ? quickDate : date} match={target} />);
   }
 
-  const matchActions = (
-    <div className="ss-bar ss-match-actions">
-      <button
-        ref={scheduleImport}
-        title="粘贴或导入 CSV / JSON 赛程合并到草稿"
-        className={empty || (selected && selected.id === current?.id) ? 'ss-primary' : undefined}
-        onClick={() => setView('schedule')}
-      >
-        导赛程
-      </button>
-      {empty && (
-        <button title="新建场次（存草稿，在播不变）" onClick={() => add(false)}>
-          + 新场次
-        </button>
-      )}
-      <button title="添加临时场（可不填时间，在播不变）" onClick={() => add(true)}>
-        + 临时场
-      </button>
-      <button title="粘贴 BP 文本，自动匹配场次或建临时场" onClick={() => setView('quick')}>
-        快导 BP
-      </button>
+  const eventPicker = <select aria-label="赛事与赛季" value={event.id} onChange={e => onChange({ ...book, activeId: e.target.value })}>
+    {book.events.map(item => <option key={item.id} value={item.id}>{item.name} {item.season}</option>)}
+  </select>;
+  if (management) return <div className="ss-bar">
+    {eventPicker}
+    <button onClick={() => setView('settings')}>赛事设置</button>
+    <button onClick={() => setView('copy')}>复制配置</button>
+    <button onClick={() => setView('new')}>新建赛事</button>
+  </div>;
+  async function preview(item: SeasonMatch) {
+    if (!await onChange(chooseCurrent(book, item.id))) return;
+    focus(event, item.id);
+    desk?.preview?.();
+  }
+  const editCurrent = () => {
+    if (current) { focus(event, current.id); desk?.edit(true); }
+  };
+  const rail = <section className="day-rail" inert={desk?.importing}>
+    <div className="day-fields">
+      <strong title={event.name + ' ' + event.season}>{event.name} {event.season}</strong>
+      <input type="date" aria-label="比赛日" list="match-days" value={date} onChange={e => {
+        if (e.target.value) setPosition({ date: e.target.value, page: 0 });
+      }} />
+      <datalist id="match-days">
+        {dates.filter(Boolean).map(value => <option key={value} value={value}>{scheduleDateLabel(value)}</option>)}
+      </datalist>
+      <span className="day-count" role="status">{filtered.length}/{dailyLimit}{full && ' 已满'}</span>
+      {dates.includes('') && <button onClick={() => setPosition({ date: '', page: 0 })}>日期待定</button>}
     </div>
-  );
-  return <div className="ss-stack ss-workspace">
+    <div className="day-list">
+      {!filtered.length && <small>{empty ? '导入赛程，或先建第一场' : '暂无场次'}</small>}
+      {filtered.length > dailyLimit ? <div className="day-row">
+        <select aria-label="场次" value={current?.date === date ? current.id : ''}
+          onChange={e => { const item = byId.get(e.target.value); if (item) void preview(item); }}>
+          <option value="" disabled>请先选本场</option>
+          {filtered.map(item => <option key={item.id} value={item.id}>{identity(item)}</option>)}
+        </select>
+        <button disabled={current?.date !== date} onClick={editCurrent}>编辑场次</button>
+      </div> : filtered.map(item => {
+        const picked = item.id === current?.id;
+        const program = item.id === desk?.programId;
+        const locked = program || saveState?.online === false || saveState?.blocked;
+        return <div className="day-row" key={item.id} data-picked={picked}>
+          <button className="day-pick" title={identity(item)} aria-pressed={picked} onClick={() => preview(item)}>
+            <span className="day-tags">
+              <time>{item.time || '--:--'}</time>
+              {program && (desk?.showing ? <span className="day-air">在播</span> : <span>待确认</span>)}
+              {picked && <span className="day-preview">预览</span>}
+              {item.disposition && <span>{item.disposition === 'cancelled' ? '取消' : '延期'}</span>}
+            </span>
+            <span className="fixture-heading"><FixtureTeams match={item} variant="next" /></span>
+          </button>
+          {picked && <div className="day-tools">
+            <button aria-label="编辑场次" onClick={editCurrent}>编辑</button>
+            <button aria-label="删除场次" disabled={locked} onClick={() => remove(item.id)}
+              title={program ? '正在输出的场次不能删除' : locked ? '请先恢复草稿保存' : '删除场次及 BP，可撤销'}>
+              <Trash2 aria-hidden="true" />删除
+            </button>
+          </div>}
+        </div>;
+      })}
+    </div>
+    <div className="day-actions">
+      <button disabled={full} title={full ? fullDayMessage : undefined} onClick={() => setAdding(date)}>增加场次</button>
+      <button ref={scheduleImport} onClick={() => desk ? desk.import('schedule', date) : setView('schedule')}>导入赛程</button>
+      <button onClick={() => { if (desk) desk.import('bp', date); else { setQuickDate(date); setView('quick'); } }}>导入BP</button>
+    </div>
+    {current && current.date !== date && <small className="day-away">
+      预览仍是 {current.date ? current.date.slice(5).replace('-', '/') : '日期待定'} {current.time || '--:--'}
+    </small>}
+    {adding !== undefined && <AddMatchDialog date={adding} event={event} library={library}
+      full={dayFull(event.matches, adding)}
+      stop={desk?.stop ?? (() => {})} cancel={() => setAdding(undefined)} add={add} />}
+  </section>;
+  const tabBar = <>
     <MatchTabs tabs={tabs} active={selected?.id} current={current?.id} select={openTab}
-      close={closeTab} add={empty ? undefined : () => add(false)} popOut={popOut} />
+      close={closeTab} />
     {[session, ...removedTabs].flatMap(saved => Object.entries(saved.paste ?? {}).map(([id, text]) => {
       if (!text.trim()) return null;
       const sameEvent = saved.eventId === event.id;
@@ -331,83 +463,9 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
           notify('已放弃这段输入，草稿和播出不变');
         }} />;
     }))}
-    <div className="ss-columns ticket-page">
-      <section className="ss-surface ss-stack ss-schedule page-index">
-        <div className="ss-bar">
-          <h3>赛程</h3>
-          <select aria-label="赛事与赛季" value={event.id} onChange={e => onChange({ ...book, activeId: e.target.value })}>
-            {book.events.map(item => <option key={item.id} value={item.id}>{item.name} {item.season}</option>)}
-          </select>
-        </div>
-        {!empty && matchActions}
-        {(!empty || filteredView) && <div className="ss-filters" data-keep-awake={filteredView}>
-          <div className="ss-segments" role="group" aria-label="赛程筛选">
-            {quickFilters.map(([value, label]) => <button key={value} type="button"
-              aria-pressed={filter.date === allDates && filter.scope === value}
-              onClick={() => changeFilter({ scope: value, date: allDates })}>{label}</button>)}
-          </div>
-          <input type="search" aria-label="搜索赛程" value={filter.query} placeholder="搜队名 / 阶段 / 日期"
-            onChange={e => {
-              const value = e.target.value;
-              changeFilter(value.trim() ? { query: value, scope: 'all', date: allDates } : { query: value });
-            }} />
-          {filter.date !== allDates && <button type="button" className="ss-date-focus"
-            title="取消指定日期筛选" onClick={() => changeFilter({ date: allDates, scope: 'all' })}>
-            仅看 {filter.date || '日期待定'} · 清除
-          </button>}
-        </div>}
-        {!empty && <div className="ss-list">
-          {visible.map(item => {
-            const status = item.disposition === 'deferred' ? '延期' : item.disposition === 'cancelled' ? '取消' :
-              item.status !== 'upcoming' ? statuses[item.status] : item.temporary ? '临时' : '';
-            return <button key={item.id} aria-pressed={selected?.id === item.id} onClick={() => openTab(item.id)}
-              title={identity(item) + ' · ' + (bpProblem(item, event, library) || 'BP 已齐')}>
-              <span><b>{item.time || '--:--'}</b>{showItemDate && <small>{item.date?.slice(5) || '待定'}</small>}</span>
-              <strong>{fixture(item)}</strong>
-              <span>{item.id === event.currentId && <b className="ss-current">本场</b>}{status && <small>{status}</small>}</span>
-            </button>;
-          })}
-          {!visible.length && <div className="ss-empty">
-            {todayEmpty
-              ? <><span>今日无比赛</span><button onClick={() => setFilter({ ...emptyFilter, scope: 'all' })}>看全部</button></>
-              : <><span>无匹配场次</span><button onClick={() => setFilter(emptyFilter)}>清筛选</button></>}
-          </div>}
-        </div>}
-        {pages > 1 && <div className="ss-bar">
-          <span>{page + 1} / {pages} 页</span>
-          <button className="ss-end" disabled={!page} onClick={() => changeFilter({ page: page - 1 })}>上一页</button>
-          <button disabled={page + 1 >= pages} onClick={() => changeFilter({ page: page + 1 })}>下一页</button>
-        </div>}
-        {current && !visible.some(m => m.id === current.id) &&
-          <button onClick={() => focus(event, current.id)}>定位本场 · {fixture(current)}</button>}
-        {!!matches.length && !isSchedule && (scheduleTargetPage !== undefined || canPinSchedule) && <div className="ss-bar ss-rule">
-          {scheduleTargetPage !== undefined && <button
-            title="按正常场次定位当前「今日赛程」预告所在日期与页码"
-            onClick={() => setFilter(showDate(schedule.date, scheduleTargetPage))}
-          >
-            跳到预告页
-          </button>}
-          {canPinSchedule &&
-            <button
-              title="按该日正常场次（自动跳过延期/取消场次）设置「今日赛程」预告页"
-              onClick={() => {
-                const pinned = pinScheduleTarget(event, viewDate, page, filtered, saveState);
-                save({ ...event, schedule: pinned.schedule });
-                notify(pinned.message);
-              }}
-            >
-              设为预告页
-            </button>}
-        </div>}
-        <div className="ss-event ss-stack">
-          <div className="ss-bar">
-            <button onClick={() => setView('settings')}>赛事设置</button>
-            <button onClick={() => setView('copy')}>复制配置</button>
-            <button onClick={() => setView('new')}>新建赛事</button>
-          </div>
-        </div>
-      </section>
-      <div key={selected?.id} id="match-editor" className="page-content" role="tabpanel" aria-labelledby={selected && 'tab-' + selected.id}>
+  </>;
+  const editor = (
+    <div key={selected?.id} id="match-editor" className="page-content" role="tabpanel" aria-labelledby={selected && 'tab-' + selected.id}>
       {selected ? <MatchEditor event={event} match={selected} library={library} save={edit}
         bpEntry={<BpImport {...importProps} match={selected} entry={{
           text: paste[selected.id] || '',
@@ -418,15 +476,30 @@ function Workspace({ book, library, onChange, notify, saveState, event, initialT
             },
           }),
         }} />}
-        openBp={() => { setBpTarget(selected); setView('bp'); }} remove={() => remove(selected.id)}
+        openBp={() => { setBpTarget(selected); setView('bp'); }} remove={selected.id === desk?.programId ? undefined : () => remove(selected.id)}
         choose={() => { onChange(chooseCurrent(book, selected.id)); focus(event, selected.id); notify(draftSaveFeedback('已设为本场，预告与中场按正常场次跟随定位', saveState)); }} />
         : <div className="ss-empty ss-surface">
-          <span>{empty ? '导赛程，或先建第一场' : '从左侧赛程点开场次'}</span>
-          {empty && matchActions}
+          <span>{empty ? '导入赛程，或先建第一场' : '从左侧赛程点开场次'}</span>
         </div>}
       {selected && selected.id === current?.id && history}
-      </div>
     </div>
+  );
+  if (desk) return <>
+    {rail}
+    {desk.editing && <StudioDialog mode="desk" title="编辑场次" stop={desk.stop} cancel={async () => {
+      if (!leaveEditor || await leaveEditor()) desk.edit(false);
+    }}>
+      {/* Native modal dialogs escape the canvas inert boundary. Keep the emergency button outside. */}
+      <div className="ss-stack ss-panel schedule-editor" inert={desk.importing}>
+        {desk.feedback}
+        {tabBar}
+        {editor}
+      </div>
+    </StudioDialog>}
+  </>;
+  return <div className="ss-stack ss-workspace">
+    {tabBar}
+    <div className="ss-columns ticket-page">{rail}{editor}</div>
   </div>;
 }
 

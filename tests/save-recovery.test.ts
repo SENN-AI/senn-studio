@@ -148,10 +148,15 @@ function check(phase: string, status: Status, online: boolean) {
   const buttons = controls
     .filter((button) => !button.hasAttribute('disabled'))
     .map((button) => button.textContent)
-  const steps = Array.from(document.getElementsByClassName('bcast-step'), (row) =>
-    Array.from(row.getElementsByTagName('option')).find((item) => item.selected && item.value !== 'local')?.value,
-  )
-  expect(steps, phase).toEqual(['today', 'show'])
+  // The step picker retains both actions, while the form edits just the selected step.
+  const step = first('bcast-step')
+  const [picker, kind, action] = Array.from(step.getElementsByTagName('select'))
+  const options = Array.from(picker.getElementsByTagName('option'))
+  expect(options.map(item => item.textContent), phase).toEqual(['1 / 2 · 今日赛程', '2 / 2 · 显示画面'])
+  expect(options[1].selected, phase).toBe(true)
+  for (const [field, expected] of [[kind, 'local'], [action, 'show']] as const) {
+    expect(Array.from(field.getElementsByTagName('option')).find(item => item.selected)?.value, phase).toBe(expected)
+  }
   // 空闲时标签还包含由 CSS 切换的未应用表单提示，先确认步骤确实已应用。
   const editor = Array.from(document.getElementsByClassName('bcast-section')).find(
     (section) => section.getAttribute('data-entry') === 'action',

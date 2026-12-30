@@ -30,6 +30,16 @@ export class MediaEngine {
 
   private create(run: Run) {
     const voice = new Voice(run.kind, run.item, run.fadeIn, {
+      interrupted: reason => {
+        this.session.interrupt(run, reason);
+        this.sync();
+      },
+      playing: () => {
+        if (run.interruption) {
+          delete run.interruption;
+          this.sync();
+        } else this.publish();
+      },
       finish: (ended, reason) => {
         if (this.voices.get(run) !== ended) return;
         this.session.finish(run, reason);

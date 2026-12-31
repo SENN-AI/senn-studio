@@ -38,8 +38,9 @@ window.addEventListener(
 function Program() {
   const [air, setAir] = useState<Air>()
   const [command, send] = useState<MediaCommand | null>(null)
+  const [playbackError, setPlaybackError] = useState('')
   const prepared = useRef(false)
-  const canPrepare = air?.live.visible && air.live.brand && !air.live.brand.custom &&
+  const canPrepare = air?.live.visible && air.live.brand && !air.live.brand.custom && !air.live.brand.s16 &&
     air.live.template !== 'holding' && air.live.template !== 'bp'
   useEffect(() => {
     if (!canPrepare || prepared.current || !window.requestIdleCallback) return
@@ -62,6 +63,7 @@ function Program() {
       flushSync(() => {
         setAir(undefined)
         send(null)
+        setPlaybackError('')
       }),
     )
     socket.on('air', (next: Air) => {
@@ -79,7 +81,9 @@ function Program() {
   useLayoutEffect(() => {
     if (!air) return
     const confirm = () => {
-      if (socket.connected) socket.emit('acknowledged', { signal: air.signal, command: command?.id ?? null, fps, error })
+      if (socket.connected) socket.emit('acknowledged', {
+        signal: air.signal, command: command?.id ?? null, fps, error: error || playbackError,
+      })
     }
     const frame = requestAnimationFrame(confirm)
     const timer = setInterval(confirm, 750)
@@ -87,7 +91,7 @@ function Program() {
       cancelAnimationFrame(frame)
       clearInterval(timer)
     }
-  }, [air, command])
+  }, [air, command, playbackError])
   // A following media command must not rebuild the same 1080p graphic.
   const graphic = useMemo(() => air && (
     <GraphicRenderer data={{ ...air.live, holdingCountdown: air.clock }} visible={air.live.visible} />
@@ -103,6 +107,7 @@ function Program() {
         visible={live.visible}
         template={live.template}
         report={(status) => {
+          setPlaybackError(status.playbackError || '')
           if (socket.connected) socket.emit('media:status', status)
         }}
       />

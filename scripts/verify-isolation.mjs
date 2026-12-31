@@ -55,12 +55,13 @@ function closeMain(app) {
 
 async function uploadDuringClose(a, root) {
   const { app, w, log, call, monitor } = a
-  const select = (name) => w.getByRole('button', { name, exact: true }).first().click()
+  const select = (name) => a.w.getByRole('button', { name, exact: true }).first().click()
   await select('素材')
   await select('音视频')
-  const handle = w.locator('.cspl-media-handle[draggable=true]').first()
-  await handle.waitFor()
-  assert.equal(await handle.evaluate((el) => getComputedStyle(el).cursor), 'grab')
+  // The seed has one pause track. Sorting requires two rows on the same page.
+  const single = w.locator('.cspl-media-handle')
+  await single.waitFor()
+  assert.equal(await single.getAttribute('draggable'), 'false')
   // A slow runner can finish both throttled uploads while dismissing the exit
   // dialog. Hold the first real request across both closes, then let both save.
   const release = Promise.withResolvers()
@@ -101,22 +102,33 @@ async function uploadDuringClose(a, root) {
   await until(async () => (await savedTracks()) === 3, '隐藏窗口后完整上传并保存两首曲目', 18000)
   await until(() => w.isClosed(), '后台上传保存完成后释放主台渲染进程')
   const released = await waitForRenderers(a, [])
-  await reopenMain(a)
+  const reopened = await reopenMain(a)
   const resumed = (await monitor()).clock
   assert.equal(resumed.status, 'running')
   assert.equal(resumed.endsAt, clock.endsAt)
   assert.equal((await call('studio')).studio.book.events[0].profile.media.playlists.pause.length, 3)
+  await select('素材')
+  await select('音视频')
+  const handles = reopened.locator('.cspl-media-handle[draggable=true]')
+  await handles.first().waitFor()
+  await handles.nth(1).waitFor()
+  assert.equal(await handles.first().evaluate((el) => getComputedStyle(el).cursor), 'grab')
+  await select('直播台')
   await log('uploadDuringClose', { uploaded: 2, saved: true, uploading, released })
 }
 
 async function mediaSleep(a, root) {
   const { app, w, log, call } = a
+  // Exercise renderer sleep even if uploadDuringClose failed before starting its clock.
+  const clock = await call('clock', { action: 'start', seconds: 120 })
+  assert.equal(clock.status, 'running')
   await w.getByRole('button', { name: '素材', exact: true }).click()
   await w.getByRole('button', { name: '音视频', exact: true }).click()
   const victory = (page) => page.getByRole('group', { name: '媒体分类' }).getByRole('button', { name: /胜局/ })
   await victory(w).click()
   const search = w.getByLabel('搜索素材')
   await search.fill('victory')
+  assert.equal(await w.locator('.cspl-media-panel').getAttribute('data-keep-awake'), 'true')
   await closeMain(app)
   await sleep(1900)
   assert(!w.isClosed(), '不应清空素材搜索')
@@ -137,12 +149,17 @@ async function mediaSleep(a, root) {
   await until(() => w.isClosed(), '上传成功后直接从素材页收起应释放主台')
   await waitForRenderers(a, [])
   const restored = await reopenMain(a, '.cspl-media-panel')
+  assert(restored !== w && restored === a.w, '主台休眠后应切换到新窗口')
   assert.equal(await victory(restored).getAttribute('aria-pressed'), 'true')
   assert.equal((await call('studio')).studio.book.events[0].profile.media.playlists.victory.length, 2)
+  assert.equal((await a.monitor()).clock.endsAt, clock.endsAt)
   await log('mediaSleep', { search: true, error: true, released: true, channel: 'victory' })
 }
 
-async function serviceFailure({ app, w, call, log, errors }) {
+async function serviceFailure(a) {
+  const { app, call, log, errors } = a
+  // Start this independent check from the current tray window after renderer replacement.
+  const w = await reopenMain(a, '.canvas')
   const before = (await call('studio')).studio
   const win = await app.browserWindow(w)
   await win.evaluate((window) => window.setContentSize(1306, 784))
@@ -278,7 +295,7 @@ async function reviewedChanges(startScenario) {
     await action('emergency')
     assert.equal((await send('pause', changed)).status, 409)
     const button = (name) => w.getByRole('button', { name, exact: true })
-    await button('赛程').click()
+    await button('编辑场次').click()
     await button('重导 BP').click()
     const input = w.locator('[data-entry=bp] textarea')
     const text = '尚未导入的 BP'
@@ -286,10 +303,10 @@ async function reviewedChanges(startScenario) {
     event.matches = []
     event.currentId = ''
     await update(changed.revision, studio)
-    await w.locator('.panic').click()
+    await w.getByRole('dialog', { name: '导入BP', exact: true }).locator('.panic').click()
     await w.getByText(/此场次已移除/).waitFor()
     assert.equal(await input.inputValue(), text)
-    assert(await button('导入 BP').isDisabled())
+    assert(await button('导入BP').isDisabled())
     await button('返回').click()
     const prompt = w.getByRole('alertdialog')
     await prompt.getByRole('button', { name: '取消' }).click()

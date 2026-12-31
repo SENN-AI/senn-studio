@@ -1,3 +1,4 @@
+import { usePanelHeight, useRange } from '../shared/RangePicker.js';
 import { useState } from 'react';
 import type { BpMode, LibraryState } from '../shared/state.js';
 import { copyEvent, keyOf, modes, newEvent, type SeasonEvent } from './model.js';
@@ -30,6 +31,9 @@ export function EventSettings({ action, event, library, accept, cancel }: Props)
   const mapItems = library.maps.filter(map => mapIds.includes(map.id));
   const teams = library.teams.filter((item: { name: string; aliases?: string[] }) =>
     [item.name, ...item.aliases ?? []].some(s => keyOf(s).includes(keyOf(query))));
+  const height = usePanelHeight();
+  const pool = useRange(library.maps.length, 8, '七图池');
+  const roster = useRange(teams.length, 4 * Math.max(1, Math.floor((height - (height <= 680 ? 400 : 455)) / 36)), '参赛队');
   const matches = action === 'settings' ? event.matches : initial.matches;
   const required = new Set(matches.flatMap(m => [m.teamA.libraryId, m.teamB.libraryId]));
   const stale = action === 'settings' && ['name', 'season', 'defaultStage', 'defaultMode', 'teamIds', 'mapIds']
@@ -61,9 +65,9 @@ export function EventSettings({ action, event, library, accept, cancel }: Props)
       </select></label>
     </div>
     <div className="ss-bar"><h4>七图池 · {mapItems.length} / 7</h4>
-      <small>从「素材」选择，换图先取消原图。</small></div>
+      {pool.picker}<small>从「素材」选择，换图先取消原图。</small></div>
     <div className="ss-options">
-      {library.maps.map(map => <label key={map.id}>
+      {library.maps.slice(pool.start, pool.end).map(map => <label key={map.id}>
         <input type="checkbox" checked={mapIds.includes(map.id)}
           disabled={!mapIds.includes(map.id) && mapItems.length >= 7}
           onChange={() => patch({ mapIds: toggle(mapItems.map(m => m.id), map.id) })} />
@@ -74,12 +78,13 @@ export function EventSettings({ action, event, library, accept, cancel }: Props)
     {!!incompatible && <p className="ss-warning">{incompatible} 场原 BP 将保留，解决图池或赛制冲突后才能用于 BP 画面。</p>}
     <div className="ss-bar">
       <h4>参赛队 · {teamIds.length}</h4>
-      <input className="ss-grow" aria-label="检索参赛队" type="search" value={query} placeholder="搜索名称、别名" onChange={e => setQuery(e.target.value)} />
+      <input className="ss-grow" aria-label="检索参赛队" type="search" value={query} placeholder="搜索名称、别名" onChange={e => { roster.change(0); setQuery(e.target.value); }} />
+      {roster.picker}
       <button onClick={() => patch({ teamIds: [...new Set([...teamIds, ...teams.map(t => t.id)])] })}>全选结果</button>
       <button onClick={() => patch({ teamIds: teamIds.filter(id => required.has(id)) })}>仅留已有对阵</button>
     </div>
     <div className="ss-options">
-      {teams.map(team => <label key={team.id}>
+      {teams.slice(roster.start, roster.end).map(team => <label key={team.id}>
         <input type="checkbox" checked={teamIds.includes(team.id)} disabled={required.has(team.id)}
           onChange={() => patch({ teamIds: toggle(teamIds, team.id) })} />
         {team.name}

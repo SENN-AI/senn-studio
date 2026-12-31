@@ -409,6 +409,7 @@ function defaultState() {
   };
 }
 
+let freshLibrary = false;
 function loadState() {
   try {
     const text=fs.readFileSync(statePath,'utf8')
@@ -468,6 +469,7 @@ function loadState() {
       throw backupError;
     }
     const initial = defaultState();
+    freshLibrary = !legacy;
     saveState(initial);
     if (backupPath) console.error(`状态文件读取失败，原文件已备份到：${backupPath}`, error);
     return initial;
@@ -796,6 +798,7 @@ if (!legacy) {
   const {installDirector, prepareActionJson}=await import('../build/director.mjs');
   await prepareActionJson(parseJson);
   director=installDirector({
+    freshLibrary,
     get:()=>state, app, io, port, dataDir, exists:assetExists, startBp:scheduleBpPlayback,cancelBp:cancelBpPlayback,
     commit(patch, urgent=false) {
       const next = {...state,...patch};

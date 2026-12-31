@@ -109,16 +109,13 @@ export function StudioDialog({
           <header>
             <h2>{title}</h2>
             <button type="button" className="desk-close" aria-label="关闭" onClick={cancel}><X /></button>
-            {safety}
           </header>
           {children}
         </div>
       ) : (
-        <>
-          <div className={mode === 'import' ? 'dialog ss-panel' : 'dialog decision'}>{children}</div>
-          {safety}
-        </>
+        <div className={mode === 'import' ? 'dialog ss-panel' : 'dialog decision'}>{children}</div>
       )}
+      {safety}
     </dialog>
   )
 }

@@ -142,9 +142,11 @@ async function desktop() {
     }
   }
   let finishBackup: () => void
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
   vi.resetModules()
   vi.doMock('electron', () => ({
     app, BrowserWindow: Desk, ipcMain,
+    clipboard: { writeText },
     Tray: class extends EventEmitter {
       setToolTip() {} setContextMenu() {} destroy() {} isDestroyed() { return false }
       displayBalloon() { calls.push('balloon') }
@@ -172,7 +174,7 @@ async function desktop() {
   const quit = () => app.emit('before-quit', { preventDefault: () => calls.push('prevented') })
   const activate = () => app.emit('activate')
   const wait = (event: string) => vi.waitFor(() => expect(calls).toContain(event), { interval: 5 })
-  return { start, activate, quit, wait, child, children, windows, calls, replies, activity,
+  return { start, activate, quit, wait, child, children, windows, calls, replies, activity, writeText,
     finishBackup: () => finishBackup(), failExport: () => failExport() }
 }
 
@@ -187,6 +189,27 @@ afterEach(async () => {
 })
 
 describe('桌面主进程生命周期集成', () => {
+  it('主台仅复制本实例来源地址，剪贴板写入失败传回窗口', async () => {
+    const d = await desktop()
+    const main = await d.start()
+    const url = 'http://127.0.0.1:' + d.child.env.PORT + '/render/live'
+    await main.command('copy-output', url)
+    expect(d.writeText.mock.calls).toEqual([[url]])
+    d.writeText.mockRejectedValueOnce(Error('写入失败'))
+    await expect(main.command('copy-output', url)).rejects.toThrow('写入失败')
+  })
+
+  it('错误地址、子框架和服务断开时不改写剪贴板', async () => {
+    const d = await desktop()
+    const main = await d.start()
+    const url = 'http://127.0.0.1:' + d.child.env.PORT + '/render/live'
+    await expect(main.command('copy-output', url + '?extra')).rejects.toThrow('来源地址无效')
+    await expect(main.fromSubframe('copy-output')).rejects.toThrow('操作来源无效')
+    d.child.emit('exit', 1)
+    await expect(main.command('copy-output', url)).rejects.toThrow('重新连接')
+    expect(d.writeText).not.toHaveBeenCalled()
+  })
+
   it('冷启动前激活不重复派生，收到就绪后只开一次主台', async () => {
     const d = await desktop()
     d.activate()
@@ -208,7 +231,7 @@ describe('桌面主进程生命周期集成', () => {
     const main = await d.start()
     await d.wait('stop')
     d.quit()
-    await expect(main.command('editor')).rejects.toThrow('正在退出')
+    await expect(main.command('copy-output')).rejects.toThrow('正在退出')
     await expect(main.command('info')).resolves.toMatchObject({ version: 'test' })
     expect(d.calls.filter(x => x === 'prepare-exit' || x === 'stop')).toEqual(['prepare-exit', 'stop'])
     d.child.emit('exit', 0)
@@ -280,15 +303,14 @@ describe('桌面主进程生命周期集成', () => {
     expect(d.calls).not.toContain('stop')
   })
 
-  it('辅助窗仍开时暂缓，最后窗口关闭后仅请求空闲停服', async () => {
+  it('旧辅助窗口指令不能创建其他工作台，主台收起后仍可空闲停服', async () => {
     const d = await desktop()
     const main = await d.start()
-    await main.command('mini')
+    for (const key of ['mini', 'editor', 'pin']) await main.command(key).catch(() => {})
+    expect(d.windows).toHaveLength(1)
     main.close()
-    expect(d.calls).not.toContain('/api/service/activity')
-    d.windows[1].close()
     await d.wait('stop-idle')
-    expect(d.calls.filter(x => x === 'flush-idle')).toHaveLength(2)
+    expect(d.calls.filter(x => x === 'flush-idle')).toHaveLength(1)
     expect(d.calls).not.toContain('prepare-exit')
   })
 
@@ -314,32 +336,26 @@ describe('桌面主进程生命周期集成', () => {
   it('退出检查跨过休眠时间后只释放仍收起的窗口', async () => {
     const d = await desktop()
     const main = await d.start()
-    await main.command('editor')
-    const editor = d.windows[1]
     d.activity.active = true
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    editor.close()
     main.close()
-    // 在真实回环 HTTP 响应返回前，让两个窗口的休眠计时器同时到期。
+    // 在真实回环 HTTP 响应返回前，让主台的休眠计时器到期。
     vi.advanceTimersByTime(1400)
     expect(d.calls).not.toContain('sleep')
     await d.wait('resume-editing')
     d.activate()
     await vi.advanceTimersByTimeAsync(1400)
-    expect(editor.destroyed).toBe(true)
     expect(main.destroyed).toBe(false)
     expect(main.visible).toBe(true)
-    expect(d.calls.filter(key => key === 'sleep')).toHaveLength(1)
+    expect(d.calls).not.toContain('sleep')
   })
 
   it('窗口已拒绝休眠时取消退出不重试，收到任务完成通知后再检查', async () => {
     const d = await desktop()
     const main = await d.start()
-    await main.command('editor')
-    const editor = d.windows[1]
     d.replies.set('sleep', false)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    editor.close()
+    await main.command('background')
     await vi.advanceTimersByTimeAsync(1400)
     expect(d.calls).toContain('sleep')
     d.replies.set('退出导播台？', false)
@@ -347,11 +363,13 @@ describe('桌面主进程生命周期集成', () => {
     await d.wait('resume-editing')
     d.replies.set('sleep', true)
     await vi.advanceTimersByTimeAsync(1400)
-    expect(editor.destroyed).toBe(false)
+    expect(main.destroyed).toBe(false)
     expect(d.calls.filter(key => key === 'sleep')).toHaveLength(1)
-    await editor.command('activity-finished')
+    expect(main.visible).toBe(true)
+    await main.command('background')
+    await main.command('activity-finished')
     await vi.advanceTimersByTimeAsync(1400)
-    expect(editor.destroyed).toBe(true)
+    expect(main.destroyed).toBe(true)
   })
 
   it.each([
@@ -359,15 +377,13 @@ describe('桌面主进程生命周期集成', () => {
     { cancel: false, failureAt: 1900 },
     { cancel: true, failureAt: 1900 },
     { cancel: true, failureAt: 3200 },
-  ])('隐藏编辑窗导出失败保留原窗，取消退出=$cancel，失败时间=$failureAt ms', async ({ cancel, failureAt }) => {
+  ])('隐藏主台导出失败保留原窗，取消退出=$cancel，失败时间=$failureAt ms', async ({ cancel, failureAt }) => {
     const d = await desktop()
     const main = await d.start()
-    await main.command('editor')
-    const editor = d.windows[1]
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const exporting = editor.command('export', 'draft-matchup')
+    const exporting = main.command('export', 'draft-matchup')
     d.replies.set('sleep', false)
-    editor.close()
+    await main.command('background')
     if (cancel) {
       main.hold.add('退出导播台？')
       d.quit()
@@ -375,17 +391,17 @@ describe('桌面主进程生命周期集成', () => {
       main.pending.get('退出导播台？')!(false)
     }
     await vi.advanceTimersByTimeAsync(failureAt - (cancel ? 1500 : 0))
-    expect(editor.destroyed).toBe(false)
+    expect(main.destroyed).toBe(false)
     d.failExport()
     await expect(exporting).rejects.toThrow('PNG 加载失败')
     d.replies.set('sleep', true)
     await vi.advanceTimersByTimeAsync(3000)
-    expect(editor.destroyed).toBe(false)
-    await main.command('editor')
-    expect(editor.visible).toBe(true)
-    editor.close()
+    expect(main.destroyed).toBe(false)
+    d.activate()
+    expect(main.visible).toBe(true)
+    await main.command('background')
     await vi.advanceTimersByTimeAsync(1400)
-    expect(editor.destroyed).toBe(true)
+    expect(main.destroyed).toBe(true)
   })
 
   it('休眠回执晚于导出启动时不关窗，失败后其他任务的通知不能清除错误保护', async () => {
@@ -413,27 +429,26 @@ describe('桌面主进程生命周期集成', () => {
   it.each(['检查中同意', '取消后同意', '检查中否决'])('休眠先发出，退出检查期间的旧回执不能覆盖新编辑，%s', async order => {
     const d = await desktop()
     const main = await d.start()
-    await main.command('editor')
-    const editor = d.windows[1]
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    editor.hold.add('sleep')
-    editor.close()
+    main.hold.add('sleep')
+    await main.command('background')
     await vi.advanceTimersByTimeAsync(1400)
     main.hold.add('退出导播台？')
     d.quit()
     await vi.advanceTimersByTimeAsync(0)
-    const reply = editor.pending.get('sleep')!
+    const reply = main.pending.get('sleep')!
     if (order !== '取消后同意') reply(order === '检查中同意', '旧会话')
     await vi.advanceTimersByTimeAsync(0)
-    expect(editor.destroyed).toBe(false)
+    expect(main.destroyed).toBe(false)
     main.pending.get('退出导播台？')!(false)
     await vi.advanceTimersByTimeAsync(0)
     d.replies.set('sleep', false)
     if (order === '取消后同意') reply(true, '旧会话')
     await vi.advanceTimersByTimeAsync(1400)
-    expect(editor.destroyed).toBe(false)
-    expect(d.calls.filter(key => key === 'sleep')).toHaveLength(order === '检查中否决' ? 1 : 2)
-    await expect(editor.command('resume')).resolves.toBeUndefined()
+    expect(main.destroyed).toBe(false)
+    expect(main.visible).toBe(true)
+    expect(d.calls.filter(key => key === 'sleep')).toHaveLength(1)
+    await expect(main.command('resume')).resolves.toBeUndefined()
   })
 
   it.each(['重开', '重新加载', '替换休眠计时器'])('%s后忽略旧休眠回执，重复通知只触发一次有效检查', async mode => {
@@ -510,7 +525,7 @@ describe('桌面主进程生命周期集成', () => {
     await d.wait('stop')
     d.activate()
     d.child.emit('exit', 1)
-    await expect(main.command('mini')).rejects.toThrow('重新连接')
+    await expect(main.command('copy-output')).rejects.toThrow('重新连接')
     await main.command('reconnect')
     await main.command('reconnect')
     expect(d.children).toHaveLength(2)
@@ -519,12 +534,12 @@ describe('桌面主进程生命周期集成', () => {
     expect(next.env.CSPL_LIBRARY_ID).toBe('library')
     d.child.ready()
     d.child.emit('exit', 0)
-    await expect(main.command('editor')).rejects.toThrow('重新连接')
+    await expect(main.command('copy-output')).rejects.toThrow('重新连接')
     d.calls.length = 0
     next.ready()
     await d.wait('focus')
-    await main.command('mini')
-    expect(d.windows).toHaveLength(2)
+    await main.command('main')
+    expect(d.windows).toHaveLength(1)
     expect(d.calls).not.toContain('quit')
   })
 

@@ -1,7 +1,8 @@
+import { RangePicker, rangeFor, TextRange, usePanelHeight, useRange } from '../shared/RangePicker.js';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createBpImportExample } from '../shared/bp-import.js';
 import type { LibraryState } from '../shared/state.js';
-import { direction, eventMaps, importContext, modes, ordered, type SeasonEvent, type SeasonMatch } from './model.js';
+import { dayFull, direction, eventMaps, importContext, modes, ordered, type SeasonEvent, type SeasonMatch } from './model.js';
 import { cardLabels, previewBp } from './bp.js';
 import { previewSchedule, type Decisions, type ScheduleChange } from './merge.js';
 import { fixture, identity } from './match-editor.js';
@@ -32,12 +33,12 @@ function DiffRow({ row, change }: { row: ScheduleChange; change: (value: string)
       <option value="new">新增独立场次</option>
       <option value="skip">跳过此行</option>
     </select>
-    {changes.length > 0 && <span>{changes.join('，')}</span>}
+    {changes.length > 0 && <span><TextRange label="合并预检" text={changes.join('，')} /></span>}
     {after && before && direction(before, incoming) === 'reverse' && <small>反向对阵，保留原顺序 {fixture(before)}</small>}
     {after && before?.bp && before.bp.mode !== after.bestOf && <span className="ss-warning">保留 {before.bp.mode} BP，重录匹配赛制后再用。</span>}
     {after && temps.length > 0 && <small>临时队 · {temps.join('、')}</small>}
     {after && missing.length > 0 && <small>待补 · {missing.join('、')}</small>}
-    {after && !before && (after.note || after.score) && <small>内部信息 · {[after.score, after.note].filter(Boolean).join(' · ')}</small>}
+    {after && !before && (after.note || after.score) && <small>内部信息 · <TextRange label="内部信息" text={[after.score, after.note].filter(Boolean).join(' · ')} /></small>}
   </li>;
 }
 
@@ -55,7 +56,7 @@ function useImportReview(event: SeasonEvent, library: LibraryState, active: bool
   return { stamp, stale: active && stamp !== reviewed, refresh: () => confirm(stamp) };
 }
 
-export function ScheduleImport({ event, library, date, apply, cancel }: Props) {
+export function ScheduleImport({ event, library, date, apply, cancel, undoDraft }: Props & { undoDraft?: () => void }) {
   const [source, setSource] = useState('');
   const review = useImportReview(event, library, !!source.trim());
   const [fallback, setFallback] = useState(date);
@@ -63,6 +64,7 @@ export function ScheduleImport({ event, library, date, apply, cancel }: Props) {
   const [seed] = useState(() => crypto.randomUUID());
   const [fileError, setFileError] = useState('');
   const [reading, setReading] = useState(false);
+  // Retain the row index across resizes and bulk-paste undo, independent of the current group size.
   const [page, setPage] = useState(0);
   const textarea = useRef<HTMLTextAreaElement>(null);
   type Edit = { source: string; decisions: Decisions; page: number; start: number; end: number };
@@ -70,9 +72,12 @@ export function ScheduleImport({ event, library, date, apply, cancel }: Props) {
   const bulk = useRef<{ undo: Replacement[]; redo: Replacement[] }>({ undo: [], redo: [] });
   const preview = useMemo(() => source.trim() ? previewSchedule(source, fallback, event, library, decisions, seed) : undefined,
     [source, fallback, event, library, decisions, seed]);
-  const pageSize = 8;
-  const start = page * pageSize;
   const rows = preview?.rows ?? [];
+  const height = usePanelHeight();
+  const detailed = rows.some(row => row.reason || row.changes.length || row.after?.note || row.after?.score);
+  const pageSize = Math.max(1, Math.floor((height - 285) / (detailed ? 226 : 152)));
+  const { start, end } = rangeFor(rows.length, pageSize, page);
+  const issues = useRange(preview?.errors.length ?? 0, 1, '合并预检');
   const unresolved = rows.findIndex(row => row.action === '待确认');
   const additions = preview?.rows.filter(row => row.action === '新增').length ?? 0;
   const updates = preview?.rows.filter(row => row.action === '更新').length ?? 0;
@@ -155,7 +160,8 @@ export function ScheduleImport({ event, library, date, apply, cancel }: Props) {
   }
 
   return <section className="ss-surface ss-stack" data-unsaved={reading || !!source.trim()} data-entry="schedule">
-    <div className="ss-bar"><h3>导赛程</h3>
+    <div className="ss-bar"><h3>导入赛程</h3>
+      {undoDraft && <button disabled={reading} onClick={undoDraft} title="撤销上一步草稿，保留粘贴的赛程">撤销草稿</button>}
       <button className="ss-end" onClick={cancel}>返回</button>
       <button className="ss-primary" disabled={reading || review.stale || !preview?.next || !(additions + updates)} onClick={commit}>合并 {additions + updates} 场</button>
     </div>
@@ -187,16 +193,22 @@ export function ScheduleImport({ event, library, date, apply, cancel }: Props) {
         {fileError && <p className="ss-warning" role="alert">{fileError}</p>}
         {!preview && <small>{reading ? '读取文件中…' : '粘贴后自动预检差异，仅合并选中场次，不会清空未提到的其他比赛。'}</small>}
         {preview && <>
-          <div role="status">{message}{pending > 0 && ' · 待确认 ' + pending}{preview.untouched > 0 && ' · 其余 ' + preview.untouched + ' 场保留'}</div>
+          <div role="status" className="merge-counts">
+            <span>{message}</span>
+            {pending > 0 && <span>待确认 {pending}</span>}
+            {preview.untouched > 0 && <span>原有 {preview.untouched} 场保留</span>}
+            {preview.fullDaySkipped > 0 && <span className="ss-warning">当天已满跳过 {preview.fullDaySkipped} 场</span>}
+          </div>
           {rows.length > pageSize && <div className="ss-bar">
-            <button disabled={!page} onClick={() => setPage(page - 1)}>上一页</button>
-            <span>{start + 1}–{Math.min(start + pageSize, rows.length)} / {rows.length}</span>
-            <button disabled={start + pageSize >= rows.length} onClick={() => setPage(page + 1)}>下一页</button>
-            {unresolved >= 0 && <button onClick={() => setPage(Math.floor(unresolved / pageSize))}>查看待确认</button>}
+            <RangePicker label="导入赛程" count={rows.length} size={pageSize} anchor={page} change={setPage}
+              describe={index => rows[index].action + ' · ' + fixture(rows[index].incoming)} />
+            {unresolved >= 0 && <button onClick={() => setPage(unresolved)}>查看待确认</button>}
           </div>}
-          {preview.errors.map(error => <p className="ss-warning" role="alert" key={error}>{error}</p>)}
+          {!!preview.errors.length && <div className="ss-bar ss-warning" role="alert">
+            {issues.picker}{preview.errors[issues.start]}
+          </div>}
           <ul className="ss-diffs" key={page}>
-            {rows.slice(start, start + pageSize).map(row => <DiffRow key={row.line} row={row} change={value => setDecisions({ ...decisions, [row.line]: value })} />)}
+            {rows.slice(start, end).map(row => <DiffRow key={row.line} row={row} change={value => setDecisions({ ...decisions, [row.line]: value })} />)}
           </ul>
         </>}
       </div>
@@ -241,7 +253,7 @@ export function BpImport({ event, library, date, apply, cancel, match, entry }: 
   if (entry) return <div className="ss-stack ss-tight" data-pending-bp={!!source.trim()}>
     <div className="ss-bar">
       <h3>地图 BP</h3>
-      {source && <button className="ss-end ss-primary" disabled={review.stale || !result?.next} onClick={commit}>导入 BP</button>}
+      {source && <button className="ss-end ss-primary" disabled={review.stale || !result?.next} onClick={commit}>导入BP</button>}
     </div>
     {warning}
     <textarea rows={2} spellCheck={false} value={source} aria-label="本场 BP 文本"
@@ -254,9 +266,9 @@ export function BpImport({ event, library, date, apply, cancel, match, entry }: 
   </div>;
   return <section className="ss-surface ss-stack" data-unsaved={!!source.trim()} data-entry="bp">
     <div className="ss-bar">
-      <h3>{match ? '导本场 BP' : '快导 BP'}</h3>
+      <h3>导入BP</h3>
       <button className="ss-end" onClick={cancel}>返回</button>
-      <button className="ss-primary" disabled={review.stale || !result?.next} onClick={commit}>{result?.target?.bp ? '替换本场 BP' : '导入 BP'}</button>
+      <button className="ss-primary" disabled={review.stale || !result?.next} onClick={commit}>{result?.target?.bp ? '替换本场 BP' : '导入BP'}</button>
     </div>
     {warning}
     <div className="ss-split">
@@ -267,7 +279,7 @@ export function BpImport({ event, library, date, apply, cancel, match, entry }: 
             {sorted.map(item => <option key={item.id} value={'match:' + item.id}>
               {candidates.some(c => c.id === item.id) ? '匹配 · ' : ''}{identity(item)} · {item.id.slice(-6)}
             </option>)}
-            <option value="new">新建临时场 · {date || '日期待定'}</option>
+            {!dayFull(event.matches, date) && <option value="new">增加场次 · {date || '日期待定'}</option>}
           </select>
         </label>}
         <label>BP 文本

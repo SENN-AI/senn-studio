@@ -1,4 +1,5 @@
-import type { HoldingMatch, Match, Team } from '../shared/state'
+import { holdingFocus, type HoldingMatch, type Match, type Team } from '../shared/state'
+import { teamLabel } from '../season/model'
 import type { Scene } from './model'
 
 type TeamName = Pick<Team, 'name' | 'shortName'>
@@ -7,11 +8,8 @@ type Pair = { teamA: TeamName; teamB: TeamName }
 /** Keep the part that distinguishes two teams visible when the shared prefix gets squeezed. */
 export function FixtureTeams({ match, variant = 'title' }: { match: Pair; variant?: 'title' | 'next' | 'target' }) {
   const { teamA, teamB } = match
-  const left = teamA.shortName?.trim() || teamA.name
-  const right = teamB.shortName?.trim() || teamB.name
-  const useShort = variant === 'next' && left !== right
-  const a = [...((useShort ? left : teamA.name) || '待定')]
-  const b = [...((useShort ? right : teamB.name) || '待定')]
+  const a = [...(variant === 'next' ? teamLabel(teamA, teamB) : teamA.name || '待定')]
+  const b = [...(variant === 'next' ? teamLabel(teamB, teamA) : teamB.name || '待定')]
   let shared = 0
   while (a[shared] && a[shared] === b[shared]) shared++
   // A suffix such as II vs III must not collapse to an ellipsis vs a lone I.
@@ -41,11 +39,22 @@ export function FixtureTarget({ match }: { match: Match | HoldingMatch }) {
   )
 }
 
-export function FrameSummary({ frame, label }: { frame: Scene; label: string }) {
-  const match = frame.card || frame.template === 'today' ? undefined
-    : frame.template === 'holding' ? frame.holding.matches[0] : frame.match
-  const detail = frame.card ? frame.season : frame.template === 'today'
+export function FrameSummary({ frame, label, stacked = false }: { frame: Scene; label: string; stacked?: boolean }) {
+  const match = stacked && frame.card === 'opening' && frame.brand?.s16 ? holdingFocus(frame.holding, true)
+    : frame.card || frame.template === 'today' ? undefined
+      : frame.template === 'holding' ? holdingFocus(frame.holding, frame.brand?.s16) : frame.match
+  const detail = frame.card ? (stacked ? '' : frame.season) : frame.template === 'today'
     ? [frame.dateLabel, frame.todayMatchCount + ' 场'].filter(Boolean).join(' · ') : ''
+  if (stacked) {
+    const time = match && ('timeLabel' in match ? match.timeLabel : match.time)
+    return (
+      <span className="frame-summary">
+        <b>{label}</b>
+        {match && <span>{time || '待定'} {match.teamA.name || '待定'} vs {match.teamB.name || '待定'}</span>}
+        {detail && <span>{detail}</span>}
+      </span>
+    )
+  }
   return (
     <>
       <b>{label}</b>

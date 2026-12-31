@@ -1,3 +1,4 @@
+import { usePanelHeight, useRange } from '../shared/RangePicker';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, GripVertical, Play, Upload } from 'lucide-react';
 import { ChannelVolume, IconButton, Level, updateSettings, Warning } from './controls';
@@ -82,7 +83,7 @@ function FilePicker({ panel, kind }: { panel: MediaPanelProps; kind: Channel }) 
 }
 
 const sources: ReadonlyArray<[MediaPanelProps['config']['holdingSource'], string]> = [
-  ['music', '中场音乐'], ['video', '视频原声'], ['silent', '静音'],
+  ['music', '中场音乐'], ['video', '视频原声'], ['silent', '中场无声'],
 ];
 
 function SourceSwitch({ config, onChange }: Pick<MediaPanelProps, 'config' | 'onChange'>) {
@@ -102,7 +103,7 @@ function PlaylistSettings({ panel, kind }: { panel: MediaPanelProps; kind: Chann
   const { config, onChange } = panel;
   return <div className="cspl-media-line">
     {(kind === 'video' || kind === 'holding') && <SourceSwitch config={config} onChange={onChange} />}
-    <ChannelVolume panel={panel} kind={kind} />
+    <ChannelVolume panel={panel} kind={kind} library />
   </div>;
 }
 
@@ -165,9 +166,15 @@ function Rows({ panel, kind, query }: { panel: MediaPanelProps; kind: Channel; q
   const items = tracks(config, kind);
   const playable = available(config, kind);
   const commit = (next: Track[]) => onChange(updateList(config, kind, next));
-  const shift = (from: number, to: number) => commit(move(items, from, to));
-  const rows = items.map((item, index) => {
-    if (!`${item.name} ${item.group ?? ''}`.toLowerCase().includes(query)) return null;
+  const matches = items.map((item, index) => ({ item, index }))
+    .filter(({ item }) => `${item.name} ${item.group ?? ''}`.toLowerCase().includes(query));
+  const height = usePanelHeight();
+  const range = useRange(matches.length, Math.max(1, Math.floor((height - 366) / 112)), names[kind], i => matches[i].item.name);
+  const shift = (from: number, to: number) => {
+    commit(move(items, from, to));
+    range.change(to);
+  };
+  const rows = matches.slice(range.start, range.end).map(({ item, index }) => {
     const change = (patch: Partial<Track>) => commit(items.map(t => t === item ? { ...item, ...patch } : t));
     const live = status?.channels[kind]?.id === item.id;
     const blocked = kind === 'holding' && config.holdingSource !== 'music';
@@ -180,7 +187,7 @@ function Rows({ panel, kind, query }: { panel: MediaPanelProps; kind: Channel; q
         setDragging('');
       }}>
       <div className="cspl-media-line">
-        <span className="cspl-media-handle" title="拖动排序" draggable={!query}
+        <span className="cspl-media-handle" title="拖动排序" draggable={!query && range.end - range.start > 1}
           onDragStart={event => {
             event.dataTransfer.effectAllowed = 'move';
             event.dataTransfer.setData('text/plain', item.id);
@@ -191,8 +198,8 @@ function Rows({ panel, kind, query }: { panel: MediaPanelProps; kind: Channel; q
           {(excluded || live || item.muted) && <small>{[excluded && '已停用', item.muted && '已静音', live && '当前曲目'].filter(Boolean).join(' · ')}</small>}
         </span>
         <div className="cspl-media-line">
-          <IconButton title={'播放 ' + item.name} disabled={blocked || !playable.includes(item) || live}
-            action={() => send(command('play:' + kind, item.id))}><Play /></IconButton>
+          {kind !== 'video' && <IconButton title={'播放 ' + item.name} disabled={blocked || !playable.includes(item) || live}
+            action={() => send(command('play:' + kind, item.id))}><Play /></IconButton>}
           <IconButton title={'上移 ' + item.name} disabled={!!query || index === 0}
             action={() => shift(index, index - 1)}><ChevronUp /></IconButton>
           <IconButton title={'下移 ' + item.name} disabled={!!query || index === items.length - 1}
@@ -211,15 +218,15 @@ function Rows({ panel, kind, query }: { panel: MediaPanelProps; kind: Channel; q
         remove={() => commit(items.filter(t => t !== item))} />
     </li>;
   });
-  if (!rows.some(Boolean)) return <div className="cspl-media-empty">{query ? '无匹配素材' : '暂无素材，可批量添加本机文件'}</div>;
-  return <ol className="cspl-media-list">{rows}</ol>;
+  if (!rows.length) return <div className="cspl-media-empty">{query ? '无匹配素材' : '暂无素材，可批量添加本机文件'}</div>;
+  return <>{range.picker}<ol className="cspl-media-list">{rows}</ol></>;
 }
 
 export function MediaPanel(panel: MediaPanelProps & { selection?: { kind: Channel; setKind: (kind: Channel) => void } }) {
   const [local, choose] = useState<Channel>('pause');
   const { kind, setKind } = panel.selection ?? { kind: local, setKind: choose };
   const [query, setQuery] = useState('');
-  const { config, status, send } = panel;
+  const { config, status } = panel;
   return <section className="cspl-media cspl-media-panel" aria-label="播放列表" data-keep-awake={!!query}>
     <div className="cspl-media-line">
       <strong className="cspl-media-title">播放列表</strong>
@@ -232,15 +239,15 @@ export function MediaPanel(panel: MediaPanelProps & { selection?: { kind: Channe
         onClick={() => { setKind(key); setQuery(''); }}>{names[key]} <span>{tracks(config, key).length}</span></button>)}
     </div>
     <PlaylistSettings panel={panel} kind={kind} />
-    <FilePicker key={'upload-' + kind + panel.uploads?.scope} panel={panel} kind={kind} />
-    <div className="cspl-media-line">
-      <input className="cspl-media-search" type="search" aria-label="搜索素材" placeholder="搜索名称或分组"
-        value={query} onChange={event => setQuery(event.currentTarget.value)} />
-      <span>{tracks(config, kind).length} / {fileLimit(kind)}</span>
-      {kind === 'video' && <button type="button" disabled={!status?.channels.video || available(config, kind).length < 2}
-        onClick={() => send(command('skip'))}>切下一条</button>}
+    <div className="media-files">
+      <FilePicker key={'upload-' + kind + panel.uploads?.scope} panel={panel} kind={kind} />
+      <div className="cspl-media-line">
+        <input className="cspl-media-search" type="search" aria-label="搜索素材" placeholder="搜索名称或分组"
+          value={query} onChange={event => setQuery(event.currentTarget.value)} />
+        <span>{tracks(config, kind).length} / {fileLimit(kind)}</span>
+      </div>
     </div>
-    <Rows key={'tracks-' + kind} panel={panel} kind={kind} query={query.trim().toLowerCase()} />
+    <Rows key={'tracks-' + kind + ':' + query} panel={panel} kind={kind} query={query.trim().toLowerCase()} />
     <AdvancedSettings panel={panel} kind={kind} />
   </section>;
 }

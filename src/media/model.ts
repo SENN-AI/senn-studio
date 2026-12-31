@@ -31,7 +31,7 @@ export type MediaConfig = {
   fadeInMs: number;
   fadeOutMs: number;
 };
-export type MediaCommand = { id: string; action: string; value?: number | string };
+export type MediaCommand = { id: string; action: string; value?: number | string; videoId?: string };
 export type Playback = {
   id: string;
   name: string;
@@ -47,6 +47,7 @@ export type MediaStatus = {
   inBreak: boolean;
   channels: Partial<Record<Channel, Playback>>;
   warning: string;
+  playbackError?: string;
   warningId: number;
 };
 export type MediaPanelProps = {

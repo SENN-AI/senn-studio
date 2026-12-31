@@ -29,34 +29,54 @@ export async function verifySyncedOutput(startScenario) {
     await action('bp', { hidden: true })
     await action('next')
     const synced = (await monitor()).live
+    assert.equal(synced.visible, false)
+    assert.equal(synced.template, 'bp')
+    assert.equal(synced.match.id, event.matches[0].id)
+    const display = (action) => raw('action', {
+      action, payload: { synced: true, liveRevision: synced.revision, liveVisible: false },
+    })
     for (const key of ['show', 'replay']) {
       const mapped = await raw('action', { action: key })
       assert.equal(mapped.status, 409)
       assert(mapped.data.warnings.some((line) => line.includes('结束')))
       assert.deepEqual((await monitor()).live, synced)
+      const crossMatch = await display(key)
+      assert.equal(crossMatch.status, 409)
+      assert(crossMatch.data.warnings.some((line) => line.includes('只恢复已同步的内容')))
+      assert.deepEqual((await monitor()).live, synced)
     }
     const prompt = w.getByRole('alertdialog')
     const next = await call('studio')
-    for (const label of ['显示原场画面…', '重播原场 BP…']) {
-      await click(label)
-      await prompt.getByText(/只恢复已同步/).waitFor()
-      await prompt.getByRole('button', { name: '取消' }).click()
-      await prompt.waitFor({ state: 'hidden' })
-      assert(!(await monitor()).live.visible)
-    }
+    assert.equal(await w.getByRole('button', { name: /显示原场|重播原场/ }).count(), 0)
+    assert.equal(await w.getByRole('button', { name: '输出', exact: true }).count(), 1)
     next.studio.book.events[0].currentId = event.matches[0].id
     await save(next)
-    await w.getByRole('button', { name: '显示BP', exact: true }).click()
+    // Native display must not run the mapped ending or need another confirmation on the original match.
+    assert.equal((await display('show')).status, 200)
     await until(async () => (await monitor()).live.visible, '仅显示已同步的 BP')
-    assert.equal((await monitor()).live.revision, synced.revision)
-    assert.equal((await monitor()).live.template, 'bp')
-    await w.locator('.transport').getByRole('button', { name: '急停：隐藏本软件画面、关掉本软件所有声音并中断 BP 和动作', exact: true }).click()
+    const shown = (await monitor()).live
+    assert.equal(shown.revision, synced.revision)
+    assert.equal(shown.template, 'bp')
+    assert.deepEqual(shown.match, synced.match)
+    assert.deepEqual(shown.bp, synced.bp)
+    assert.equal(shown.bpPlayback.runId, synced.bpPlayback.runId + 1)
+    // Taking the hidden draft again is a separate publication, even for the same match.
+    await action('hide')
+    assert(!(await monitor()).live.visible)
+    await action('bp')
+    const retaken = await monitor()
+    assert(retaken.live.visible)
+    assert.equal(retaken.live.template, 'bp')
+    assert.equal(retaken.live.revision, synced.revision + 1)
+    assert.equal(retaken.previous, synced.revision)
+    await w.locator('.flight-actions').getByRole('button', { name: '急停：隐藏本软件画面、关掉本软件所有声音并中断 BP 和动作', exact: true }).click()
     await until(async () => !(await monitor()).live.visible, '恢复后底栏急停隐藏 BP')
-    await click('赛程')
+    await click('编辑场次')
     const first = async () => (await call('studio')).studio.book.events[0].matches[0]
     await w.getByLabel('内部备注', { exact: true }).fill('刚保存的备注')
     await until(async () => (await first()).note === '刚保存的备注', '备注已保存')
-    await click('导赛程')
+    await click('关闭')
+    await click('导入赛程')
     const input = w.locator('.ss-split textarea')
     const text = '2026-12-12 19:00 星火 vs 北辰 BO3'
     await input.fill(text)
@@ -64,16 +84,20 @@ export async function verifySyncedOutput(startScenario) {
     changed.studio.book.activeId = other.id
     await save(changed)
     await w.locator('.inline-message').filter({ hasText: '另一个窗口切换了赛事' }).waitFor()
-    await click('撤销')
+    await w.getByRole('dialog', { name: '导入赛程' }).getByRole('button', { name: '撤销草稿' }).click()
     await until(async () => (await first()).note === event.matches[0].note, '仅撤销原赛事备注')
     await w.locator('.save-label[data-saving=false] .schedule-pending').waitFor()
     assert.equal(await input.inputValue(), text)
     assert.equal((await call('studio')).studio.book.activeId, other.id)
     await click('返回')
     await prompt.getByRole('button', { name: '放弃输入' }).click()
+    await click('设置')
     await until(async () => (await w.getByLabel('赛事与赛季').inputValue()) === other.id, '放弃输入后载入另一赛事')
     assert(!(await monitor()).live.visible)
-    await log('synced-output', { preserveEditor: true, nativeDisplay: true, corruptFormat: true })
+    await log('synced-output', {
+      preserveEditor: true, nativeDisplay: true, corruptFormat: true,
+      synced: synced.revision, shown: shown.revision, retaken: retaken.live.revision,
+    })
   })
 }
 
@@ -110,7 +134,7 @@ export async function verifyStaging(startScenario) {
     assert((await monitor()).live.visible)
     await w.locator('.panic').click()
     await until(async () => !(await monitor()).live.visible, '急停隐藏开场')
-    await click('赛程')
+    await click('编辑场次')
     await click('清 BP')
     await click('清除 BP')
     const first = (s) => s.studio.book.events[0].matches[0]
@@ -118,11 +142,13 @@ export async function verifyStaging(startScenario) {
     const edited = await call('studio')
     first(edited).teamB = { name: 'Charlie', id: 'temporary-charlie' }
     await call('studio', { revision: edited.revision, studio: edited.studio }, 'PUT')
-    await w.locator('.panic').click()
+    await w.locator('dialog[open] .panic').click()
     await w.locator('.ss-editor h2').filter({ hasText: 'Charlie' }).waitFor()
+    await click('关闭')
     await click('撤销')
     await w.getByText(/无法撤销，请重核 BP/).waitFor()
     assert(!first(await call('studio')).bp)
+    await click('编辑场次')
     const allowed = Promise.withResolvers()
     let held
     const pauseSave = (route) => {
@@ -133,9 +159,8 @@ export async function verifyStaging(startScenario) {
     await w.route('**/api/studio', pauseSave)
     try {
       await w.getByLabel('内部备注', { exact: true }).fill('准备期间的本机备注')
-      await click('直播台')
-      await click('混音')
-      await click('暂停播放')
+      await click('关闭')
+      await w.locator('.cspl-media-strip[aria-label="暂停"]').getByRole('button', { name: '播放', exact: true }).click()
       await until(() => !!held, '混音等待草稿保存')
       const next = await call('studio')
       const other = next.studio.book.events[0]

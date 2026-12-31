@@ -162,7 +162,7 @@ export function checkLaunch(launcher, { pid, ppid, ...identity }, exe, version) 
   assert.equal(ppid, launcher.pid, 'Electron must be a direct child of the Playwright shell')
 }
 
-async function checkLive(a, until, root, info, probes) {
+async function checkLive(a, until, root, info, probes, product) {
   const { app, w, action, call, monitor, ack, log } = a
   const page = await a.openOutput()
   await action('opening')
@@ -173,7 +173,7 @@ async function checkLive(a, until, root, info, probes) {
   const heading = await page.waitForSelector('.event-copy h1')
   const state = join(root, 'data/state.json')
   const digest = sha256(state)
-  for (const mode of ['main', 'editor', 'tray']) {
+  for (const mode of product === legacy ? ['main', 'editor', 'tray'] : ['main', 'tray']) {
     if (mode === 'editor') {
       await w.evaluate(() => window.director.command('editor'))
       const editor = await until(() => app.windows().find(p => p.url().includes('editor=1')), 'editor window')
@@ -254,7 +254,7 @@ async function smoke(dir, root, product, marker, probes) {
     await until(() => activation.evaluate(state => state.received), 'second-instance')
     assert.equal(app.windows().length, 1)
     assert.equal((await monitor()).live.visible, false)
-    if (probes.length) await checkLive(a, until, root, info, probes)
+    if (probes.length) await checkLive(a, until, root, info, probes, product)
     // Acquire the main process handle before run() requests a graceful quit.
     const watcher = spawn('pwsh', [...inspector, '-WatchPid', String(info.pid)], { stdio: ['ignore', 'pipe', 'inherit'] })
     watched = once(watcher, 'close')

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
-import { PanelsTopLeft, Plus, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { FixtureTeams } from '../director/FixtureTeams.js';
 import { fixture, identity } from './match-editor.js';
 import type { SeasonMatch } from './model.js';
@@ -13,10 +13,9 @@ type Props = {
   select: (id: string) => void;
   close: (id: string) => void;
   add?: () => void;
-  popOut?: () => void;
 };
 
-export function MatchTabs({ tabs, active, current, select, close, add, popOut }: Props) {
+export function MatchTabs({ tabs, active, current, select, close, add }: Props) {
   const strip = useRef<HTMLDivElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -47,7 +46,7 @@ export function MatchTabs({ tabs, active, current, select, close, add, popOut }:
     select(tabs[next].id);
     strip.current?.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus();
   }
-  if (!add && !popOut && !tabs.length) return null;
+  if (!add && !tabs.length) return null;
   return <div className="ss-tabbar">
     <div ref={strip} className="ss-tabs" role="tablist" aria-label="已打开的场次">
       {tabs.map((match, index) => <div key={match.id} className="ss-tab" role="presentation"
@@ -65,6 +64,5 @@ export function MatchTabs({ tabs, active, current, select, close, add, popOut }:
       </div>)}
     </div>
     {add && <button ref={plus} className="ss-new" aria-label="+ 新场次" title="新场次" onClick={add}><Plus size={18} /></button>}
-    {popOut && <button className="ss-popout" onClick={popOut}><PanelsTopLeft size={16} />独立窗口</button>}
   </div>;
 }

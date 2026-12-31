@@ -1,6 +1,7 @@
+import { MatchEditor } from '../src/season/match-editor.js';
 import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup, renderToString } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
 import { createBpImportExample } from '../src/shared/bp-import.js';
 import { createDefaultState, deriveBpCards, validateDraft, type BpMode } from '../src/shared/state.js';
 import { contentFingerprint } from '../src/shared/draft-content.mjs';
@@ -8,10 +9,10 @@ import {
   activeEvent, chooseCurrent, createBook, nextMatchId, previewBp, previewSchedule, projectDraft, schedulePage,
   SeasonPanel, type SeasonEvent, type SeasonMatch,
 } from '../src/season/index.js';
-import { copyEvent, emptyMatch, ordered, setMatch, updateEvent } from '../src/season/model.js';
-import { ScheduleImport } from '../src/season/imports.js';
+import { copyEvent, emptyMatch, ordered, programMatchId, setMatch, updateEvent } from '../src/season/model.js';
+import { BpImport, ScheduleImport } from '../src/season/imports.js';
 import { parseSchedule } from '../src/season/schedule-input.js';
-import { pinScheduleTarget, scheduleDisplayPage } from '../src/season/season-panel.js';
+import { pinScheduleTarget, scheduleDisplayPage, scheduleDateLabel, scheduleListPage, watchScheduleDay } from '../src/season/season-panel.js';
 
 const day = '2026-12-12';
 function setup() {
@@ -47,7 +48,102 @@ function withBp(match: SeasonMatch): SeasonEvent {
   return result.next;
 }
 
+describe('赛程左栏按本地日期翻页', () => {
+  it('同日四场封顶，跨页不混日，延期、取消和日期待定仍可双向找回', () => {
+    const matches = ordered([
+      game('future', '18:00', '2026-12-13'), game('pending', '', ''),
+      game('past', '11:00', '2026-12-11'),
+      ...Array.from({ length: 5 }, (_, i) => game('m' + i, '1' + i + ':00')),
+    ]);
+    matches[1].disposition = 'deferred';
+    matches[3].disposition = 'cancelled';
+    const saved = structuredClone(matches);
+    const first = scheduleListPage(matches, day);
+    expect(first.visible.map(item => item.id)).toEqual(['m0', 'm1', 'm2', 'm3']);
+    expect(first.pages).toBe(2);
+    const more = scheduleListPage(matches, day, first.next);
+    expect(more.visible.map(item => item.id)).toEqual(['m4']);
+    expect(more.next).toBeUndefined();
+    expect(first.previous).toBeUndefined();
+    expect(more.previous).toEqual({date: day, page: 0});
+    expect(more.nextDate).toEqual(first.nextDate);
+    const future = scheduleListPage(matches, day, more.nextDate);
+    expect(future.visible.map(item => item.id)).toEqual(['future']);
+    expect(scheduleListPage(matches, day, future.previousDate)).toEqual(first);
+    const pending = scheduleListPage(matches, day, future.nextDate);
+    expect(pending.visible.map(item => item.id)).toEqual(['pending']);
+    expect(pending.nextDate).toBeUndefined();
+    expect(scheduleListPage(matches, day, pending.previousDate)).toEqual(future);
+    const past = scheduleListPage(matches, day, first.previousDate);
+    expect(past.previousDate).toBeUndefined();
+    expect(scheduleListPage(matches, day, past.nextDate)).toEqual(first);
+    expect(matches).toEqual(saved);
+  });
+
+  it('按当地日历标注星期，未排期独立显示', () => {
+    expect(scheduleDateLabel('2026-12-30')).toBe('12月30日 周三');
+    expect(scheduleDateLabel('')).toBe('日期待定');
+  });
+
+  it('今日无比赛时不挪用其他日期，删除末页后回到当日有效页', () => {
+    const matches = [game('past', '', '2026-12-11'), game('other', '', '2026-12-13')];
+    const gap = scheduleListPage(matches, day);
+    expect(gap.visible).toEqual([]);
+    expect(gap.previousDate?.date).toBe('2026-12-11');
+    expect(gap.nextDate?.date).toBe('2026-12-13');
+    expect(scheduleListPage(matches, day, { date: day, page: 2 })).toEqual(gap);
+    expect(scheduleListPage([game('one', '')], day, { date: day, page: 1 }).page).toBe(0);
+  });
+
+  it('本地零点跨年，休眠恢复后补换日，卸载时解除计时与监听', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('document', new EventTarget());
+    try {
+      vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 59, 900));
+      const changes: string[] = [];
+      const stop = watchScheduleDay('2026-12-31', date => changes.push(date));
+      vi.advanceTimersByTime(99);
+      expect(changes).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(changes).toEqual(['2027-01-01']);
+      vi.setSystemTime(new Date(2028, 1, 29, 9));
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      expect(changes).toEqual(['2027-01-01', '2028-02-29']);
+      vi.setSystemTime(new Date(2028, 2, 1, 1));
+      window.dispatchEvent(new Event('focus'));
+      expect(changes.at(-1)).toBe('2028-03-01');
+      stop();
+      expect(vi.getTimerCount()).toBe(0);
+      vi.setSystemTime(new Date(2028, 2, 2));
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(changes).toHaveLength(3);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('赛事工作区和草稿投影', () => {
+  it('导入BP 入口、标题和提交按钮同名，同时保留临时场选项与本场对阵', () => {
+    const { event, library } = setup();
+    const match = game('target', '17:00');
+    const props = { event: setMatch(event, match), library, date: day, apply() {}, cancel() {} };
+    const quick = renderToStaticMarkup(createElement(BpImport, props));
+    expect(quick).toContain('<h3>导入BP</h3>');
+    expect(quick).toContain('>导入BP</button>');
+    expect(quick).toContain('增加场次');
+    const text = example('BO3', false);
+    const inline = renderToStaticMarkup(createElement(BpImport, { ...props, match, entry: { text, change() {} } }));
+    expect(inline).toContain('>导入BP</button>');
+    const targeted = renderToStaticMarkup(createElement(BpImport, { ...props, match }));
+    expect(targeted).toContain('<h3>导入BP</h3>');
+    expect(targeted).toContain('Alpha vs Bravo');
+  });
+
   it('空白安装无虚构场次，面板可渲染，书册可往返 JSON', () => {
     const { book, library, event } = setup();
     expect(event.matches).toHaveLength(0);
@@ -58,14 +154,16 @@ describe('赛事工作区和草稿投影', () => {
     const html = renderToStaticMarkup(createElement(SeasonPanel, {
       book, library, onChange() { throw new Error('意外写入'); }, notify() { throw new Error('意外通知'); },
     }));
-    expect(html).toContain('导赛程');
-    expect(html).toContain('快导 BP');
-    expect(html).toContain('+ 新场次');
+    expect(html).toContain('导入赛程');
+    expect(html).toContain('导入BP');
+    expect(html).toContain('增加场次');
     expect(html).not.toContain('aria-label="赛程筛选"');
     expect(html).not.toContain('aria-label="搜索赛程"');
-    expect(html.match(/>导赛程<\/button>/g)).toHaveLength(1);
-    expect(html.match(/\+ 新场次/g)).toHaveLength(1);
-    expect(html).toMatch(/aria-label="赛事与赛季"[\s\S]+>导赛程<\/button>[\s\S]+>\+ 新场次<\/button>[\s\S]+>\+ 临时场<\/button>[\s\S]+>快导 BP<\/button>/);
+    expect(html.match(/>导入赛程<\/button>/g)).toHaveLength(1);
+    expect(html.match(/>增加场次</g)).toHaveLength(1);
+    expect(html).not.toContain('aria-label="编辑场次"');
+    expect(html).not.toContain('aria-label="删除场次"');
+    expect(html).toMatch(/>增加场次<.*>导入赛程<.*>导入BP</);
   });
 
   it('旧草稿去重，保留本场 BP、阶段、素材和季名，复制配置不复制比赛', () => {
@@ -184,7 +282,17 @@ describe('赛事工作区和草稿投影', () => {
 });
 
 describe('赛程预检、差异和原子合并', () => {
-  it('未选默认日期时，照着导赛程输入框的示例也能预览两场', () => {
+  it('导入赛程只在提供同赛事草稿撤销时显示弹窗内的撤销入口', () => {
+    const { event, library } = setup();
+    const unexpected = () => { throw Error('渲染不能触发草稿操作'); };
+    const render = (undoDraft?: () => void) => renderToStaticMarkup(createElement(ScheduleImport, {
+      event, library, date: day, apply: unexpected, cancel: unexpected, undoDraft,
+    }));
+    expect(render()).not.toContain('撤销草稿');
+    expect(render(unexpected)).toMatch(/<button[^>]*>撤销草稿<\/button>/);
+  });
+
+  it('未选默认日期时，照着导入赛程输入框的示例也能预览两场', () => {
     const { event, library } = setup();
     const html = renderToStaticMarkup(createElement(ScheduleImport, {
       event, library, date: '', apply() { throw new Error('意外合并'); }, cancel() { throw new Error('意外取消'); },
@@ -359,8 +467,9 @@ describe('真实 BP 解析器和联动', () => {
     const html = renderToStaticMarkup(createElement(SeasonPanel, {
       book: start, library, onChange() { throw new Error('误触发更新'); }, notify() { throw new Error('误触发通知'); },
     }));
-    expect(html).toMatch(/aria-label="赛事与赛季"[\s\S]+>导赛程<\/button>[\s\S]+aria-label="赛程筛选"[\s\S]+aria-label="搜索赛程"/);
-    expect(html.match(/\+ 新场次/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-label="编辑场次".*>编辑<.*aria-label="删除场次".*>增加场次<.*>导入赛程<.*>导入BP</);
+    expect(html).not.toMatch(/赛程筛选|搜索赛程|type="search"|快导 BP|>\+ 临时场</);
+    expect(html.match(/>增加场次</g)).toHaveLength(1);
     expect(html).toContain('aria-label="七图顺序"');
     expect(html.match(/<li data-kind=/g)).toHaveLength(7);
     expect(html.match(/role="tab"/g)).toHaveLength(2);
@@ -388,7 +497,7 @@ describe('真实 BP 解析器和联动', () => {
     expect(previewSchedule('19:00 甲队 vs 乙队', day, event, library, {}, 'x').errors[0]).toContain('别名');
   });
 
-  it('前四场延期仅第五场预告时正确换算展示页码并在第 1 页提供跳到预告页', () => {
+  it('归档前四场延期仅第五场预告，五场都可选且没有翻页入口', () => {
     const now = new Date();
     const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const { book, library } = setup();
@@ -410,17 +519,16 @@ describe('真实 BP 解析器和联动', () => {
     expect(targetPage).toBe(1);
     expect(orderedMatches.slice(targetPage! * 4, targetPage! * 4 + 4).map((item) => item.id)).toEqual(['d5']);
 
-    const html = renderToStaticMarkup(createElement(SeasonPanel, {
+    // renderToString 会标出分开的文本节点，确保页码在辅助功能树里是一段完整文本。
+    const html = renderToString(createElement(SeasonPanel, {
       book: updateEvent(book, event),
       library,
       onChange: async () => true,
       notify() {},
     }));
-    const listHtml = html.slice(html.indexOf('<div class="ss-list">'), html.indexOf('<div class="ss-event'));
-    expect(listHtml).toContain('TeamA1');
-    expect(listHtml).not.toContain('TeamA5');
-    expect(listHtml).toContain('1 / 2 页');
-    expect(listHtml).toContain('跳到预告页');
+    expect(html).toContain('TeamA1');
+    expect(html).toContain('TeamA5');
+    expect(html).not.toMatch(/跳到预告页|下一页|备下一场/);
 
     const pinnedFromDeferredPage = pinScheduleTarget(event, today, 0, orderedMatches, {
       online: true,
@@ -454,7 +562,7 @@ describe('真实 BP 解析器和联动', () => {
       notify() {},
     }));
     expect(html).not.toContain('跳到预告页');
-    expect(html).toContain('设为预告页');
+    expect(html).not.toContain('设为预告页');
 
     const pinAllCancelled = pinScheduleTarget(allCancelled, today, 0, ordered(allCancelled.matches), {
       online: true,
@@ -471,11 +579,12 @@ describe('真实 BP 解析器和联动', () => {
     expect(pinBlocked.message).not.toContain('正在自动保存');
     expect(pinBlocked.message).toContain('重试保存');
 
+    const otherDate = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10);
     const withFallbackDate: SeasonEvent = {
       ...allCancelled,
       matches: [
         { ...game('c1', '19:00', today), disposition: 'cancelled' },
-        game('ok2', '20:00', '2026-12-30'),
+        game('ok2', '20:00', otherDate),
       ],
     };
     const pinWithFallback = pinScheduleTarget(
@@ -486,7 +595,7 @@ describe('真实 BP 解析器和联动', () => {
       { online: true, blocked: false },
     );
     expect(pinWithFallback.message).toBe(
-      '该日场次均已延期或取消，「今日赛程」预告仍将显示 2026-12-30 的正常场次，正在自动保存',
+      '该日场次均已延期或取消，「今日赛程」预告仍将显示 ' + otherDate + ' 的正常场次，正在自动保存',
     );
   });
 
@@ -570,4 +679,78 @@ describe('真实 BP 解析器和联动', () => {
     expect(scheduleDisplayPage(crossOrdered, crossProjected)).toBe(1);
     expect(crossPin.message).toContain(nextDay);
   });
+});
+
+it('同日限四场，跨日导入独立计数，满日不可改入或由 BP 新建，旧库可读可改', () => {
+  const { event, library } = setup();
+  const full = { ...event, matches: [1,2,3,4].map(i => game(String(i), (12 + i) + ':00')) };
+  const other = game('other', '18:00', '2026-12-13');
+  const twoDays = setMatch(full, other);
+  expect(setMatch(full, game('5', '18:00'))).toBe(full);
+  expect(setMatch(twoDays, { ...other, date: day })).toBe(twoDays);
+  expect(previewBp(example('BO3', false), full, library, { targetId: '', newMatch: { id: 'extra', date: day }, allowModeChange: false }).next).toBeUndefined();
+  const old = { ...full, matches: [...full.matches, game('old', '19:00')] };
+  expect(setMatch(old, { ...old.matches[4], time: '20:00' }).matches[4].time).toBe('20:00');
+  const source = '日期,时间,队伍A,队伍B\n' + Array.from({ length: 6 }, (_, i) =>
+    (i === 5 ? other.date : day) + ',' + (12 + i) + ':00,X' + i + ',Y' + i).join('\n');
+  const result = previewSchedule(source, day, event, library, {}, 'csv');
+  expect(result.errors).toEqual([]);
+  expect(result.rows.map(r => r.action)).toEqual(['新增', '新增', '新增', '新增', '跳过', '新增']);
+  expect(result.next?.matches.map(m => m.teamA.name)).toEqual(['X0', 'X1', 'X2', 'X3', 'X5']);
+  expect(previewSchedule(source, day, full, library, {}, 'csv').next?.matches).toEqual([...full.matches, result.next?.matches[4]]);
+});
+
+it('导入预检区分原有保留、当天已满和手动跳过，按合并结果核对', () => {
+  const { event, library } = setup();
+  const batch = Array.from({ length: 8 }, (_, i) => day + ' ' + (10 + i) + ':00 Red' + i + ' vs Blue' + i + ' BO3').join('\n');
+  const empty = previewSchedule(batch, day, event, library, {}, 'add');
+  expect(empty).toMatchObject({ untouched: 0, fullDaySkipped: 4 });
+  const full = empty.next!;
+  const other = { ...event, matches: [game('old', '18:00', '2026-12-13')] };
+  const combined = previewSchedule(batch, day, other, library, { 2: 'skip' }, 'second');
+  expect(combined).toMatchObject({ untouched: 1, fullDaySkipped: 3 });
+  expect(combined.next?.matches.map(m => m.teamA.name)).toEqual(['Alpha', 'Red0', 'Red2', 'Red3', 'Red4']);
+  const same = previewSchedule(batch, day, full, library, {}, 'again');
+  expect(same).toMatchObject({ untouched: 4, fullDaySkipped: 4 });
+  expect(same.next?.matches).toEqual(full.matches);
+  const changed = previewSchedule('18:00,Alpha,Bravo,BO3,小组赛', '2026-12-13', other, library, {}, 'update');
+  expect(changed).toMatchObject({ untouched: 0, fullDaySkipped: 0 });
+  expect(changed.next?.matches[0].stage).toBe('小组赛');
+});
+
+it('超额历史日编辑器保留资料编辑而不承诺不可撤销的删除', () => {
+  const { event, library } = setup();
+  const matches = Array.from({ length: 5 }, (_, i) => game(String(i), (10 + i) + ':00'));
+  const editor = (count: number) => renderToStaticMarkup(createElement(MatchEditor, {
+    match: matches[0], event: { ...event, matches: matches.slice(0, count) }, library,
+    bpEntry: null, openBp() {}, save() {}, remove() {},
+  }));
+  expect(editor(4)).toContain('删场次');
+  expect(editor(5)).not.toContain('删场次');
+  expect(editor(5)).toContain('内部备注');
+});
+
+it('左栏把输出回执与选中的预览分开，只有当前行显示编辑和删除', () => {
+  const { book, event, library } = setup();
+  const first = game('first', '13:00');
+  const second = game('second', '14:00');
+  const live = { eventId: event.id, visible: true, revision: 1, match: first };
+  const schedule = updateEvent(book, { ...event, matches: [first, second] });
+  const render = (id: string, showing: boolean) => renderToStaticMarkup(createElement(SeasonPanel, {
+    book: chooseCurrent(schedule, id), library, onChange: async () => true, notify() {},
+    desk: { editing: false, importing: false, edit() {}, stop() {}, import() {}, feedback: null,
+      programId: programMatchId(event.id, live), showing },
+  }));
+  const ready = render(second.id, true);
+  expect(ready).toMatch(/13:00<\/time>.*>在播<.*14:00<\/time>.*>预览<.*>编辑<.*>删除</);
+  expect(ready.match(/class="day-tools"/g)).toHaveLength(1);
+  expect(ready).toContain('2/4');
+  expect(ready).not.toMatch(/aria-label="删除场次"[^>]*disabled/);
+  expect(render(first.id, true)).toMatch(/aria-label="删除场次"[^>]*disabled/);
+  const waiting = render(first.id, false);
+  expect(waiting).not.toContain('>在播<');
+  expect(waiting).toContain('>待确认<');
+  expect(waiting).toMatch(/aria-label="删除场次"[^>]*disabled/);
+  expect(programMatchId('other', live)).toBeUndefined();
+  expect(programMatchId(event.id, { ...live, visible: false })).toBeUndefined();
 });

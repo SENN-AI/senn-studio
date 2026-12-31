@@ -205,7 +205,7 @@ async function test() {
   current.profile.media.playlists.victory[0].muted = true
   await call('studio', { revision: editing.revision, studio: editing.studio }, 'PUT')
   await pc('设置')
-  await w.locator('#setting-6 > summary').click()
+  await pc('手机遥控')
   await pc('开启遥控')
   const initial = await until(
     async () => {

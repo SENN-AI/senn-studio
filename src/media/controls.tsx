@@ -51,19 +51,20 @@ export function Warning({ status, send }: MediaPanelProps) {
   </div>;
 }
 
-export function ChannelVolume({ kind, panel }: { kind: Channel; panel: MediaPanelProps }) {
+export function ChannelVolume({ kind, panel, library }: { kind: Channel; panel: MediaPanelProps; library?: boolean }) {
   const settings = panel.config.channels[kind];
+  const label = library ? (settings.muted ? '通道已静音' : '通道静音') : (settings.muted ? '已静音' : '静音');
   return <div className="cspl-media-gain">
     <Level title={names[kind] + '音量'} value={settings.volume}
       change={volume => updateSettings(panel, kind, { volume })} />
     <button
       type="button"
       aria-pressed={settings.muted}
-      aria-label={names[kind] + '静音'}
+      aria-label={names[kind] + (library ? label : '静音')}
       title={settings.muted ? '取消' + names[kind] + '静音' : '仅静音' + names[kind] + '声道'}
       onClick={() => updateSettings(panel, kind, { muted: !settings.muted })}
     >
-      {settings.muted ? '已静音' : '静音'}
+      {label}
     </button>
   </div>;
 }

@@ -2,7 +2,7 @@ import { validateState, validateStudio } from '../state-format.mjs'
 import { isDeepStrictEqual as same } from 'node:util'
 import fs from 'node:fs'
 import path from 'node:path'
-import { activeEvent, importContext } from '../../src/season/model.ts'
+import { activeEvent, importContext, exceedsDailyLimit, fullDayMessage, protectedDays, removesProgram } from '../../src/season/model.ts'
 import { actionContext, migrate, scene, profile, initProfile } from '../../src/director/model.ts'
 
 import { combineStudio, keyed, shareSnapshot } from '../../src/shared/reconcile.mjs'
@@ -34,10 +34,11 @@ import { combineStudio, keyed, shareSnapshot } from '../../src/shared/reconcile.
  * @param {{
  *   get: () => ServerState
  *   commit: (patch: Partial<ServerState>, urgent?: boolean) => void
+ *   freshLibrary?: boolean
  *   dataDir: string
  * }} context
  */
-export function createStore({ get, commit, dataDir }) {
+export function createStore({ get, commit, dataDir, freshLibrary }) {
   let state = /** @type {ActiveState} */ (get())
   const folder = path.join(dataDir, 'daily')
   fs.mkdirSync(folder, { recursive: true })
@@ -65,7 +66,7 @@ export function createStore({ get, commit, dataDir }) {
   }
   backup()
   if (!state.studio) {
-    const studio = migrate(/** @type {GraphicState} */ (state))
+    const studio = migrate(/** @type {GraphicState} */ (state), freshLibrary)
     const { brand } = profile(studio)
     /** @param {Live} live @returns {Live} */
     const adapt = (live) => ({ ...live, brand: live.card ? live.brand : live.brand ?? brand, eventId: studio.book.activeId })
@@ -124,12 +125,23 @@ export function createStore({ get, commit, dataDir }) {
       !keyed(studio.library.maps)
     )
       throw Error('赛事或素材资料结构异常，已阻止写入')
+    // A take may have completed since the desk last polled the monitor.
+    if (removesProgram(state.studio.book, studio.book, state.live))
+      throw Error('在播场次不能删除，请先切换或隐藏画面')
     const history = { ...state.history }
     for (const event of studio.book.events) {
       if (!keyed(event.matches) || new Set(event.mapIds).size !== 7 || event.mapIds.length !== 7)
         throw Error('场次编号重复或赛事七图池不足 7 张地图，已阻止写入')
       const previous = state.studio.book.events.find((e) => e.id === event.id)
-      if (!previous || same(previous.matches, event.matches)) continue
+      if (previous && same(previous.matches, event.matches)) continue
+      if (exceedsDailyLimit(previous?.matches ?? [], event.matches)) throw Error(fullDayMessage)
+      if (!previous) continue
+      const protectedDates = protectedDays(previous.matches)
+      if (protectedDates.size) {
+        const retained = new Set(event.matches.map(m => m.id))
+        if (previous.matches.some(m => protectedDates.has(m.date) && !retained.has(m.id)))
+          throw Error(fullDayMessage)
+      }
       const before = new Map(previous.matches.map((m) => [m.id, m]))
       for (const item of event.matches) {
         const old = before.get(item.id)

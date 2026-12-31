@@ -5,9 +5,10 @@ import { createBroadcast } from '../broadcast/index.mjs'
 import { plan } from '../broadcast/plan.mjs'
 import { actionLabels } from '../broadcast/catalog.mjs'
 import { activeEvent, chooseCurrent, nextMatchId } from '../../src/season/model.ts'
-import { scene, matchProfile as profile, scenes, validateScene, todayScheduleErrors, outputLabel, differentOutput, immediateStop } from '../../src/director/model.ts'
+import { scene, isPosterPreview, matchProfile as profile, scenes, validateScene, todayScheduleErrors, outputLabel, differentOutput, immediateStop } from '../../src/director/model.ts'
 import { captureSnapshot, miniSnapshot, monitorPreview } from '../../src/director/window-data.ts'
 import { contentFingerprint } from '../../src/shared/draft-content.mjs'
+import { available, isLocalMedia } from '../../src/media/model.ts'
 import { createDefaultBpPlayback } from '../../src/shared/state.ts'
 import { outputs, emptyPlayback, forTemplate, forMixer, program, programFingerprint } from './air.mjs'
 import { canRestore } from '../state-format.mjs'
@@ -52,6 +53,7 @@ export async function prepareActionJson(parse) {
  * }} CheckState
  * @typedef {{
  *   draft: Scene
+ *   media: MediaConfig
  *   errors: string[]
  *   warnings: string[]
  *   proof: string
@@ -71,10 +73,10 @@ export async function prepareActionJson(parse) {
  * @param {CheckState} state
  * @param {Scene} draft
  * @param {boolean} hidden
+ * @param {MediaConfig} [media]
  */
-function publication(state, draft, hidden) {
+function publication(state, draft, hidden, media = profile(state.studio).media) {
   const { live, liveMedia } = state
-  const media = profile(state.studio).media
   const same = live.eventId === draft.eventId &&
     programFingerprint(live, liveMedia) === programFingerprint(draft, media)
   if (same && live.visible && !hidden) return
@@ -112,6 +114,7 @@ const equal = (a, b) => timingSafeEqual(hash(a), hash(b))
  *   commit: (patch: Partial<ServerState>, urgent?: boolean) => void
  *   app: import('express').Express
  *   io: import('socket.io').Server
+ *   freshLibrary?: boolean
  *   dataDir: string
  *   exists: (url: string) => boolean
  *   cancelBp: () => void
@@ -164,13 +167,24 @@ export function installDirector(ctx) {
    * @param {string} action
    * @param {CheckState} [s]
    * @param {boolean} [hidden]
+   * @param {unknown} [posterPreview]
+   * @param {Record<string, any>} [payload]
    * @returns {CheckResult}
    */
-  function check(action, s = get(), hidden = false) {
-    const draft = scene(s.studio, s.draft, action)
+  function check(action, s = get(), hidden = false, posterPreview, payload = {}) {
+    const key = action === 'break' && isPosterPreview(posterPreview) ? posterPreview : action
+    const draft = scene(s.studio, s.draft, key)
+    const media = profile(s.studio).media
+    if (payload.videoId !== undefined) {
+      const clip = media.videos.find(v => v.id === payload.videoId && v.url === payload.videoUrl)
+      if (action !== 'break' || !clip || !isLocalMedia(clip.url) || !available(media, 'video').includes(clip))
+        throw Error('准备内容已改变，请核对预览后重新播出')
+      // The graphic records its starting frame. The player needs the entire queue.
+      draft.holding = { ...draft.holding, videos: [clip] }
+    }
     const { errors, warnings } = readiness(action, s, draft, hidden)
     const proof = hash(JSON.stringify([action, contentFingerprint(draft), warnings])).toString('hex')
-    return { draft, errors, warnings, proof }
+    return { draft, media, errors, warnings, proof }
   }
   /**
    * @param {string} action
@@ -205,7 +219,7 @@ export function installDirector(ctx) {
   function checkDisplay(action, state) {
     const live = state.live
     if (action === 'show' && live.visible) return
-    const prepared = scene(state.studio, state.draft, live.template === 'holding' ? 'break' : live.template)
+    const prepared = scene(state.studio, state.draft, live.card || (live.template === 'holding' ? 'break' : live.template))
     if (!differentOutput(live, prepared)) return
     const warnings = [
       '即将播出：' + outputLabel(live),
@@ -265,9 +279,9 @@ export function installDirector(ctx) {
         state = { ...state, live: { ...state.live, visible: true } }
       }
       if (!Object.hasOwn(scenes, target)) continue
-      const item = check(target, state, !!payload.hidden)
+      const item = check(target, state, !!payload.hidden, payload.posterPreview, payload)
       checks.push(item)
-      const next = publication(state, item.draft, payload.hidden)
+      const next = publication(state, item.draft, payload.hidden, item.media)
       if (next) state = { ...state, live: next.live, liveMedia: next.liveMedia }
     }
     return checks
@@ -280,13 +294,28 @@ export function installDirector(ctx) {
   function publish(action, payload, approvedStudio) {
     const current = get()
     const state = approvedStudio ? { ...current, studio: approvedStudio } : current
-    const { draft, errors, warnings, proof } = check(action, state, !!payload.hidden)
+    const { draft, media: checkedMedia, errors, warnings, proof } = check(action, state, !!payload.hidden, payload.posterPreview, payload)
     if (errors.length) throw Error(errors.join('，'))
     if (warnings.length && !payload.approved?.includes(proof)) throw Error('内容已变化，请重新核对素材和场次')
-    const next = publication(state, draft, payload.hidden)
-    if (!next) return
+    const next = publication(state, draft, payload.hidden, checkedMedia)
+    if (!next) {
+      // An identical, approved take may still need to resume an interrupted video.
+      // Keep the live revision and previous snapshot intact.
+      if (action === 'break' && output.hasInterruptedVideo()) {
+        changed()
+        command('retry:video')
+      } else if (action === 'break' && payload.videoId && output.hasEndedVideo()) {
+        changed()
+        command('start:video', payload.videoId)
+      }
+      return
+    }
     const old = state.live
     const { same, live: planned, liveMedia: media } = next
+    // Mixer changes update playback independently of the last published snapshot.
+    const continuingVideo = action === 'break' && payload.previewOnly === true && payload.videoId &&
+      old.template === 'holding' && !old.card && old.eventId === planned.eventId &&
+      old.match.id === planned.match.id && playback.holdingSource === media.holdingSource
     const live = {
       ...structuredClone(planned),
       bpPlayback: { ...createDefaultBpPlayback(), runId: old.bpPlayback?.runId || 0 },
@@ -308,8 +337,9 @@ export function installDirector(ctx) {
       command('hide')
       return
     }
-    if (action === 'break') command('break', same ? old.revision : live.revision)
-    else if (action === 'bp' && (!same || old.bpPlayback?.phase === 'hidden')) command('bp')
+    if (action === 'break') {
+      command(continuingVideo ? 'break:video' : 'break', same ? old.revision : live.revision, payload.videoId)
+    } else if (action === 'bp' && (!same || old.bpPlayback?.phase === 'hidden')) command('bp')
     else command('show')
   }
   /** @param {boolean} emergency */
@@ -479,11 +509,17 @@ export function installDirector(ctx) {
   app.get('/api/monitor', (req, res) => {
     const s = get()
     const queryScene = /** @type {any} */ (req.query.scene)
-    const action = Object.hasOwn(scenes, queryScene) ? queryScene : 'matchup'
-    const { errors, warnings } = readiness(action, s, preview(s, action))
+    const key = isPosterPreview(queryScene) || Object.hasOwn(scenes, queryScene) ? queryScene : 'matchup'
+    const { errors, warnings } = readiness(isPosterPreview(key) ? 'break' : key, s, preview(s, key))
+    const status = output.status()
+    // The mixer can change the running playlist independently of the draft and saved picture.
+    const video = status.media?.channels.video
+    const videoUrl = s.live.visible && s.live.template === 'holding' && video && video.state !== 'paused'
+      ? available(playback, 'video').find(item => item.id === video.id)?.url : undefined
     res.json({
       outputUrl,
-      ...output.status(),
+      ...status,
+      videoUrl,
       epoch,
       clock: s.holdingCountdown,
       revision: s.studioRevision,
@@ -531,11 +567,15 @@ export function installDirector(ctx) {
     if (typeof action !== 'string' || (remote && /^(obs:|retry|local-only|restore)/.test(action)))
       return res.status(403).end()
     const payload = remote ? {} : { ...req.body.payload }
+    if (action !== 'emergency' && payload.posterPreview !== undefined &&
+        (action !== 'break' || !isPosterPreview(payload.posterPreview) || !profile(get().studio).brand.s16))
+      return res.status(400).json({ error: '请选择要同步的画面' })
     if (['retry', 'local-only'].includes(action) && !Number.isSafeInteger(payload.recoveryId))
       return res.status(409).json({ error: '请从最新的动作回执重试' })
     const confirming = action !== 'emergency' && payload.approved !== undefined
     // A mapped stop can become a direct one in another window while its prompt is open.
-    const direct = action === 'emergency' ||
+    const previewOnly = payload.previewOnly === true && (Object.hasOwn(scenes, action) || action === 'hide')
+    const direct = action === 'emergency' || (previewOnly && action === 'hide') ||
       (!confirming && payload.direct !== false && immediateStop(get().studio, action))
     if (payload.immediateOnly && !direct)
       return res.status(409).json({ code: 'REMAPPED', error: '快捷键已重新编排，请在主台核对后执行' })
@@ -544,9 +584,9 @@ export function installDirector(ctx) {
       ((payload.liveRevision !== undefined && payload.liveRevision !== get().live.revision) ||
         (payload.liveVisible !== undefined && payload.liveVisible !== get().live.visible) ||
         (payload.epoch !== undefined && payload.epoch !== epoch) ||
-        (payload.revision !== undefined &&
+        ((previewOnly || payload.revision !== undefined) &&
           payload.revision !== get().studioRevision &&
-          (confirming || payload.hidden || payload.synced || !store.unchangedCue(payload.revision, action))))
+          (previewOnly || confirming || payload.hidden || payload.synced || !store.unchangedCue(payload.revision, action))))
     )
       return res.status(409).json({ error: '已取消过期操作，请检查当前场次' })
     /** @param {boolean} ok */
@@ -588,14 +628,14 @@ export function installDirector(ctx) {
         // Synchronizing a preview must never execute mapped show, replay or OBS steps.
         const syncOnly = action !== 'emergency' && !!payload.hidden
         if (syncOnly && !Object.hasOwn(scenes, action)) throw Error('请选择要同步的画面')
-        const nativeDisplay = payload.synced === true && (action === 'show' || action === 'replay')
-        const checks = syncOnly ? [check(action, get(), true)] : requirements(action === 'custom' ? payload.id : action, payload, nativeDisplay)
+        const nativeDisplay = previewOnly || (payload.synced === true && (action === 'show' || action === 'replay'))
+        const checks = syncOnly ? [check(action, get(), true, payload.posterPreview)] : requirements(action === 'custom' ? payload.id : action, payload, nativeDisplay)
         const errors = checks.flatMap((c) => c.errors)
         if (errors.length) throw Error([...new Set(errors)].join('，'))
         const warn = checks.filter((c) => c.warnings.length)
         if (confirming || warn.length) {
           const state = get()
-          const context = [action, payload.id, syncOnly, nativeDisplay, state.studioRevision, state.live.revision, epoch]
+          const context = [action, payload.id, payload.posterPreview, payload.videoId, payload.videoUrl, syncOnly, nativeDisplay, state.studioRevision, state.live.revision, epoch]
           const approved = [...checks.map((c) => c.proof), hash(JSON.stringify(context)).toString('hex')]
           if (!confirming)
             return res.status(409).json({

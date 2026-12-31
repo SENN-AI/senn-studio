@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createDefaultState } from '../../src/shared/state.ts'
 import { available, createMediaConfig } from '../../src/media/model.ts'
-import { contentFingerprint } from '../../src/shared/draft-content.mjs'
+import { contentFingerprint, programStyle, posterContent } from '../../src/shared/draft-content.mjs'
 
 /**
  * @typedef {import('../../src/media/model.ts').Channel} Channel
@@ -53,13 +53,10 @@ export function programFingerprint(draft, media) {
 export function program(live) {
   const { visible, template, revision, card, brand, season, dayLabel } = live
   if (!visible) return { visible, template, revision }
-  const style = brand && {
-    custom: brand.custom,
-    accent: brand.accent,
-    background: brand.background,
-    logo: brand.logo,
-  }
+  const style = programStyle(brand, template, card)
   const base = { visible, template, revision, season, brand: style }
+  if (card && brand.s16) return { ...base, card, holding: posterContent(live),
+    brand: { ...style, [card]: brand[card], zero: card === 'ending' ? undefined : brand.zero } }
   if (card) return { ...base, card, dayLabel, brand: { ...style, [card]: brand[card] } }
   if (template === 'today')
     return {
@@ -200,6 +197,13 @@ export function outputs(io, get, config) {
   return {
     /** @param {() => void} callback */
     onReceipt(callback) { notify = callback },
+    hasInterruptedVideo() {
+      return [...clients.values()].some(({ media }) =>
+        media?.playbackError && media.channels.video?.state === 'paused')
+    },
+    hasEndedVideo() {
+      return [...clients.values()].some(({ media }) => media?.inBreak && !media.channels.video)
+    },
     channels() { return config().channels },
     /** @param {AudioChannel} kind @param {string} id @returns {boolean} */
     itemMuted(kind, id) {
@@ -217,14 +221,14 @@ export function outputs(io, get, config) {
       commandAt = Date.now()
       io.emit('air', air())
     },
-    /** @param {string} action @param {unknown} [value] */
-    command(action, value) {
+    /** @param {string} action @param {unknown} [value] @param {string} [videoId] */
+    command(action, value, videoId) {
       const id = randomUUID()
       for (const client of clients.values()) {
         client.applied = false
         client.command = id
       }
-      io.emit('media:command', { id, action, value })
+      io.emit('media:command', { id, action, value, videoId })
     },
     status() {
       const primary = clients.values().next().value

@@ -1,13 +1,13 @@
 import { activeEvent } from '../season/model'
 import type { GraphicDraft } from '../shared/state'
-import { scene, type Scene, type Snapshot } from './model'
+import { previewScene, profile, scene, type Scene, type Snapshot } from './model'
 
 type WindowSource = Omit<Snapshot, 'draft'> & { draft: GraphicDraft; hasMatches?: boolean }
 
 export function monitorScene(snapshot: WindowSource | undefined, preview: string) {
   if (!snapshot) return preview
   const hasMatches = snapshot.hasMatches ?? activeEvent(snapshot.studio.book).matches.length > 0
-  return hasMatches ? preview : 'opening'
+  return previewScene(profile(snapshot.studio).brand, preview, !hasMatches)
 }
 
 // The mini desk only controls the current fixture. Keep its effective media and

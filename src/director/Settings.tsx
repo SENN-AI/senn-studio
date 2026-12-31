@@ -1,8 +1,8 @@
+import { TextRange, useRange } from '../shared/RangePicker'
 import { useState, type ReactNode } from 'react'
 import {
   Archive,
   ArchiveRestore,
-  ChevronUp,
   Copy,
   FileText,
   FolderOpen,
@@ -40,6 +40,9 @@ type Props = {
   patch: (p: Partial<Profile>) => void
   appearance?: Appearance
   onAppearance?: (next: Appearance) => void
+  checksFirst?: boolean
+  eventPanel?: ReactNode
+  onboarding?: ReactNode
   brandPanel?: ReactNode
 }
 export function Settings({
@@ -50,10 +53,15 @@ export function Settings({
   reload,
   appearance,
   onAppearance,
+  eventPanel,
+  checksFirst,
+  onboarding,
   brandPanel,
 }: Props & { info: Machine; reload: (saved?: Machine) => void }) {
   const [activeNav, setActiveNav] = useState('setting-0')
-  const [obsOpen, setObsOpen] = useState(true)
+  const [connection, setConnection] = useState(checksFirst ? '开播检查' : '赛事与赛季')
+  const [data, setData] = useState('资料与备份')
+  const [shortcut, setShortcut] = useState('')
   const [draft, setDraft] = useState<{ base: LocalSettings; edit: LocalSettings }>()
   const { value: local, conflict } = draft
     ? mergeSettings(draft.base, draft.edit, info)
@@ -66,9 +74,7 @@ export function Settings({
   const [pending, lock] = useState('')
   const busy = !!pending
   const modified =
-    !sameShortcuts(info, local) ||
-    local.external !== info.external ||
-    local.startAtLogin !== info.startAtLogin
+    !sameShortcuts(info, local) || local.external !== info.external || local.startAtLogin !== info.startAtLogin
   if (draft && !modified) setDraft(undefined)
   const p = profile(s.studio)
   const config = { ...s.studio.obs, actions: p.actions }
@@ -91,15 +97,11 @@ export function Settings({
         setDraft(undefined)
         c.notify('本机设置已保存，可在上方「开播检查」核对快捷键是否冲突')
       }
-      reload(key === 'settings' ? result as Machine : undefined)
+      reload(key === 'settings' ? (result as Machine) : undefined)
     } catch (e) {
       if (key === 'settings') reload()
       c.notify(
-        key === 'update'
-          ? '检查更新失败，请确认网络畅通后重试。'
-          : e instanceof Error
-            ? e.message
-            : String(e),
+        key === 'update' ? '检查更新失败，请确认网络畅通后重试。' : e instanceof Error ? e.message : String(e),
       )
     } finally {
       lock('')
@@ -107,96 +109,97 @@ export function Settings({
   }
   const showLook = Boolean(brandPanel) || Boolean(appearance && onAppearance)
   // The linked source inspector already lists the browser source parameters.
-  const sourceDetailsVisible = obsOpen && config.enabled && m?.obs?.connected && !!m.obs.overview
+  const sourceDetailsVisible = config.enabled && m?.obs?.connected && !!m.obs.overview
   const lowSpace = info.freeGB < 2
-  const warnings = [...new Set([
-    ...(m?.errors ?? []),
-    ...(m?.warnings ?? []),
-    info.warning,
-    m?.receipt?.error,
-    m?.media?.warning,
-    info.conflicts.length ? '快捷键冲突：' + info.conflicts.join('、') + '，请换用未占用组合键' : '',
-    lowSpace ? '资料所在磁盘剩余空间不足 2 GB，请及时清理或迁移资料目录，避免保存失败。' : '',
-  ].filter(Boolean))]
+  const warnings = [
+    ...new Set(
+      [
+        m?.storageError,
+        m?.restoreError,
+        info.warning,
+        m?.media?.warning,
+        m?.receipt?.error,
+        m?.obs?.obsError && '上次联动 · ' + m.obs.obsError,
+        ...(m?.errors ?? []),
+        ...(m?.warnings ?? []),
+        info.conflicts.length ? '快捷键冲突：' + info.conflicts.join('、') + '，请换用未占用组合键' : '',
+        lowSpace ? '资料所在磁盘剩余空间不足 2 GB，请及时清理或迁移资料目录，避免保存失败。' : '',
+      ].filter(Boolean),
+    ),
+  ]
   const sections: IndexItem[] = [['开播连接', 'setting-0', Radio]]
   if (showLook) sections.push(['外观与包装', 'setting-1', Palette])
   sections.push(['高级', 'setting-3', SlidersHorizontal], ['资料与版本', 'setting-2', Archive])
 
-  function followScroll(pane: HTMLDivElement) {
-    const top = pane.getBoundingClientRect().top
-    const atEnd = pane.scrollHeight - pane.scrollTop - pane.clientHeight <= 1
-    let current = sections[0][1]
-    for (const [, id] of sections) {
-      const heading = document.getElementById(id)
-      if (!heading) continue
-      const offset = heading.getBoundingClientRect().top - top
-      // At the bottom several links may land at the same scroll position.
-      if (atEnd && id === activeNav && offset >= 0 && offset < pane.clientHeight) return
-      if (offset <= pane.clientHeight / 4) current = id
-    }
-    if (current !== activeNav) setActiveNav(current)
-  }
+  const check = useRange(warnings.length, 1, '开播检查')
+  const selected = actions.find((action) => action.id === shortcut) ?? actions[0]
+  const setup = activeNav === 'setting-0'
+  const look = activeNav === 'setting-1'
+  const files = activeNav === 'setting-2'
 
   return (
     <div className="subpage settings ticket-page" data-keep-awake={busy || !!update}>
-      <TicketIndex
-        title="设置"
-        items={sections}
-        active={activeNav}
-        onSelect={(id) => {
-          setActiveNav(id)
-          const section = document.getElementById(id)
-          if (section instanceof HTMLDetailsElement) {
-            section.open = true
-            section.querySelector('summary')?.focus({ preventScroll: true })
-          } else {
-            section?.focus({ preventScroll: true })
-          }
-          section?.scrollIntoView({ block: 'start' })
-        }}
-      />
-      <div className="page-content" onScroll={(e) => followScroll(e.currentTarget)}>
-        <header className="page-title" id="setting-0" tabIndex={-1}>
-          <h2>开播连接</h2>
-        </header>
-        <div className="inline output-address">
-          <span>{m?.outputUrl}</span>
-          <button className="primary" disabled={!m?.outputUrl} onClick={c.copyOutput}>
-            <Copy />
-            复制源地址
-          </button>
-          {!sourceDetailsVisible && (
-            <small>OBS 浏览器来源建议：1920×1080、60 FPS，勾选「通过 OBS 控制音频」，关闭「不可见时关闭来源」</small>
-          )}
-        </div>
-        <details open>
-          <summary>开播检查</summary>
-          <div className="checks">
-            <span data-ok={c.online}>{c.online ? '服务正常' : '服务断开'}</span>
-            <span data-ok={!!m?.connected}>
-              {m?.connected ? '输出页已接入（' + m.connected + ' 页）' : '未连输出页'}
-            </span>
-            <span data-ok={output.receipt === '已确认'}>
-              {m?.receipt
-                ? '输出回执：版本 ' +
-                  m.receipt.revision +
-                  ' · ' +
-                  m.receipt.fps +
-                  ' FPS · ' +
-                  (m.receipt.delay ?? '—') +
-                  ' ms' +
-                  (output.receipt ? ' · ' + output.receipt : '')
-                : '尚无输出页回执'}
-            </span>
-            <span data-ok={!lowSpace}>可用空间 {info.freeGB} GB</span>
+      <TicketIndex title="设置" items={sections} active={activeNav} onSelect={setActiveNav} />
+      <div className="page-content">
+        <header className="page-title" id="setting-0" tabIndex={-1} hidden={!setup}>
+          <div className="inline panel-choices">
+            {['赛事与赛季', '开播检查', 'OBS 连接与来源', '手机遥控'].map((name) => (
+              <button key={name} aria-pressed={connection === name} onClick={() => setConnection(name)}>
+                {name}
+              </button>
+            ))}
           </div>
-          <small>普通浏览器预览也会回执；开播前请在 OBS 核对实际画面与录制音轨。</small>
-          {warnings.map((item) => (
-            <p key={item}>{item}</p>
-          ))}
-        </details>
-        <details id="setting-obs" open onToggle={(e) => setObsOpen(e.currentTarget.open)}>
-          <summary>OBS 连接与来源</summary>
+        </header>
+        <div hidden={!setup || connection !== '赛事与赛季'}>
+          <div className="inline output-address">
+            <span>{m?.outputUrl}</span>
+            <button className="primary" disabled={!m?.outputUrl} onClick={c.copyOutput}>
+              <Copy />
+              复制源地址
+            </button>
+            {!sourceDetailsVisible && (
+              <small>
+                OBS 浏览器来源建议：1920×1080、60 FPS，勾选「通过 OBS 控制音频」，关闭「不可见时关闭来源」
+              </small>
+            )}
+          </div>
+          {eventPanel}
+        </div>
+        <div className="settings-checks" hidden={!setup || connection !== '开播检查'}>
+          <details open>
+            <summary>开播检查</summary>
+            <div className="checks">
+              <span data-ok={c.online}>{c.online ? '服务正常' : '服务断开'}</span>
+              <span data-ok={!!m?.connected}>
+                {m?.connected ? '输出页已接入（' + m.connected + ' 页）' : '未连输出页'}
+              </span>
+              <span data-ok={output.receipt === '已确认'}>
+                {m?.receipt
+                  ? '输出回执：版本 ' +
+                    m.receipt.revision +
+                    ' · ' +
+                    m.receipt.fps +
+                    ' FPS · ' +
+                    (m.receipt.delay ?? '—') +
+                    ' ms' +
+                    (output.receipt ? ' · ' + output.receipt : '')
+                  : '尚无输出页回执'}
+              </span>
+              <span data-ok={!lowSpace}>可用空间 {info.freeGB} GB</span>
+            </div>
+            <small>普通浏览器预览也会回执；开播前请在 OBS 核对实际画面与录制音轨。</small>
+            <div className="inline">
+              {check.picker}
+              {warnings.map((item, i) => (
+                <p key={item} hidden={i !== check.start}>
+                  {item}
+                </p>
+              ))}
+            </div>
+          </details>
+          {onboarding}
+        </div>
+        <section id="setting-obs" hidden={!setup || connection !== 'OBS 连接与来源'}>
           <BroadcastPanel
             eventId={s.studio.book.activeId}
             config={config}
@@ -218,74 +221,50 @@ export function Settings({
             notify={c.notify}
             saveState={{ online: c.online, blocked: Boolean(c.error), conflict: Boolean(c.conflict) }}
           />
-        </details>
-        <RemoteSettings c={c} />
+        </section>
+        <RemoteSettings c={c} active={setup && connection === '手机遥控'} />
         {showLook && (
           <>
-            <h2 id="setting-1" tabIndex={-1}>外观与包装</h2>
-            {appearance && onAppearance && (
-              <div className="inline">
-                <span title={appearanceHint}>界面外观</span>
-                <div className="appearance-switch" role="group" aria-label="界面外观" aria-description={appearanceHint}>
-                  {appearanceOrder.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      data-option={id}
-                      title={appearanceNames[id]}
-                      aria-label={appearanceNames[id]}
-                      aria-pressed={appearance === id}
-                      onClick={() => {
-                        if (id !== appearance) onAppearance(id)
-                      }}
-                    >
-                      {appearanceNames[id]}
-                    </button>
-                  ))}
+            <section id="setting-1" hidden={!look} tabIndex={-1}>
+              {appearance && onAppearance && (
+                <div className="inline">
+                  <span title={appearanceHint}>界面外观</span>
+                  <div
+                    className="appearance-switch"
+                    role="group"
+                    aria-label="界面外观"
+                    aria-description={appearanceHint}
+                  >
+                    {appearanceOrder.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        data-option={id}
+                        title={appearanceNames[id]}
+                        aria-label={appearanceNames[id]}
+                        aria-pressed={appearance === id}
+                        onClick={() => {
+                          if (id !== appearance) onAppearance(id)
+                        }}
+                      >
+                        {appearanceNames[id]}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
-            {brandPanel && (
-              <details>
-                <summary>赛事包装（当前草稿 · Logo / 配色 / 背景）</summary>
-                {brandPanel}
-              </details>
-            )}
+              )}
+              {brandPanel}
+            </section>
           </>
         )}
-        <details id="setting-3" data-entry="settings" data-unsaved={modified}>
-          <summary>高级：直接切画排序 / 快捷键 / Stream Deck</summary>
-          <h3>直接切画排序（草稿自动保存）</h3>
-          <div className="inline">
-            {p.pins.map((key, i) => (
-              <div className="inline" key={key} role="group" aria-labelledby={'pin-' + i}>
-                <button
-                  id={'pin-' + i}
-                  title="前移"
-                  disabled={!i}
-                  onClick={() => {
-                    const a = [...p.pins]
-                    a.splice(i, 1)
-                    a.splice(i - 1, 0, key)
-                    patch({ pins: a })
-                  }}
-                >
-                  <ChevronUp />
-                  {actions.find((a) => a.id === key)?.label}
-                </button>
-                <button onClick={() => patch({ pins: p.pins.filter((k) => k !== key) })}>移除</button>
-              </div>
-            ))}
-          </div>
-          <div className="inline">
-            {actions
-              .filter((a) => a.id !== 'emergency' && !p.pins.includes(a.id))
-              .map((a) => (
-                <button key={a.id} onClick={() => patch({ pins: [...p.pins, a.id] })}>
-                  + {a.label}
-                </button>
-              ))}
-          </div>
+        <details
+          id="setting-3"
+          open
+          hidden={activeNav !== 'setting-3'}
+          data-entry="settings"
+          data-unsaved={modified}
+        >
+          <summary>快捷键 / Stream Deck</summary>
           <h3>快捷键与外部控制（本机设置，需手动保存）</h3>
           <div className="inline">
             {(['enabled', 'startAtLogin', 'external'] as const).map((key, i) => (
@@ -300,19 +279,27 @@ export function Settings({
               </label>
             ))}
           </div>
-          {local.enabled && (
+          {local.enabled && selected && (
             <div className="fields">
-              {actions.map((a) => (
-                <label key={a.id}>
-                  {a.label}
-                  <input
-                    disabled={pending === 'settings'}
-                    value={local.keys[a.id] ?? ''}
-                    placeholder="例如 Ctrl+Alt+1"
-                    onChange={(e) => set({ ...local, keys: { ...local.keys, [a.id]: e.target.value } })}
-                  />
-                </label>
-              ))}
+              <label>
+                选择动作
+                <select value={selected.id} onChange={(event) => setShortcut(event.currentTarget.value)}>
+                  {actions.map((action) => (
+                    <option key={action.id} value={action.id}>
+                      {action.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label key={selected.id}>
+                {selected.label}
+                <input
+                  disabled={pending === 'settings'}
+                  value={local.keys[selected.id] ?? ''}
+                  placeholder="例如 Ctrl+Alt+1"
+                  onChange={(e) => set({ ...local, keys: { ...local.keys, [selected.id]: e.target.value } })}
+                />
+              </label>
             </div>
           )}
           {conflict && (
@@ -320,9 +307,15 @@ export function Settings({
               另一窗口已改快捷键（当前急停键：
               {info.enabled && info.keys.emergency ? info.keys.emergency : '未启用'}）。
               载入会放弃本窗快捷键修改，保留其他设置。
-              <button disabled={busy} onClick={() => setDraft({
-                base: info, edit: { ...local, enabled: info.enabled, keys: info.keys },
-              })}>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  setDraft({
+                    base: info,
+                    edit: { ...local, enabled: info.enabled, keys: info.keys },
+                  })
+                }
+              >
                 载入最新快捷键
               </button>
             </div>
@@ -367,9 +360,14 @@ export function Settings({
             </div>
           )}
         </details>
-        <h2 id="setting-2" tabIndex={-1}>资料与版本</h2>
-        <details id="setting-4" open>
-          <summary>资料与备份</summary>
+        <div id="setting-2" tabIndex={-1} className="inline panel-choices" hidden={!files}>
+          {['资料与备份', '版本 ' + info.version].map((name) => (
+            <button key={name} aria-pressed={data === name} onClick={() => setData(name)}>
+              {name}
+            </button>
+          ))}
+        </div>
+        <section id="setting-4" hidden={!files || data !== '资料与备份'}>
           <p>{info.root}</p>
           <small>备份含草稿、素材和导出图，不含快捷键、OBS 密码等本机设置。</small>
           <fieldset className="inline" disabled={busy}>
@@ -381,9 +379,8 @@ export function Settings({
             ))}
           </fieldset>
           {info.nextRoot && info.root !== info.nextRoot && <p>重启后生效：{info.nextRoot}</p>}
-        </details>
-        <details id="setting-5" open>
-          <summary>版本 {info.version}</summary>
+        </section>
+        <section id="setting-5" hidden={!files || data === '资料与备份'}>
           <button
             disabled={busy && pending !== 'update'}
             aria-disabled={pending === 'update'}
@@ -405,7 +402,9 @@ export function Settings({
               {update.notes && (
                 <details>
                   <summary>更新说明</summary>
-                  <pre>{update.notes}</pre>
+                  <pre>
+                    <TextRange label="更新说明" text={update.notes} />
+                  </pre>
                 </details>
               )}
               <button disabled={busy} onClick={() => command('releases')}>
@@ -413,9 +412,12 @@ export function Settings({
               </button>
             </>
           )}
-        </details>
-        <p>空闲时关闭最后一个窗口会自动退出；正在播出、中场计时、输出页或 OBS 已接入、开启手机遥控或全局快捷键时，关窗后会留在托盘。</p>
-        <div className="inline">
+        </section>
+        <p hidden={!files || data !== '资料与备份'}>
+          空闲时关闭最后一个窗口会自动退出；正在播出、中场计时、输出页或 OBS
+          已接入、开启手机遥控或全局快捷键时，关窗后会留在托盘。
+        </p>
+        <div className="inline" hidden={!files || data !== '资料与备份'}>
           {!new URLSearchParams(location.search).has('editor') && (
             <button onClick={() => desktop.command('background')}>收进托盘</button>
           )}

@@ -709,7 +709,9 @@ describe('addProfiles 与 migrate 迁移边界', () => {
     expect(second).toBeDefined()
     expect(first).not.toBe(second)
     expect(first.brand).toMatchObject({
-      custom: true,
+      custom: false,
+      s16: true,
+      print: { sponsors: 'season' },
       accent: '#ff5a00',
       opening: '赛事即将开始',
       ending: '感谢观看',
@@ -721,7 +723,8 @@ describe('addProfiles 与 migrate 迁移边界', () => {
     expect(first.actions).toEqual([])
     expect(first.holding).toEqual({
       ...createDefaultHoldingConfig(),
-      announcements: ['比赛将在倒计时结束后继续'],
+      countdownLabel: '距比赛继续',
+      announcements: [],
     })
     expect(first.holding.stageLabel).toBe('SWISS STAGE')
     expect(first.holding.matches).not.toBe(second.holding.matches)

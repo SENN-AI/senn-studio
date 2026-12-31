@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { PNG } from 'pngjs'
+import { until } from './desktop-harness.mjs'
 import { migrate, scene } from '../src/director/model.ts'
 import { createReadyState } from '../tests/fixtures.ts'
 
@@ -164,13 +165,12 @@ export async function verifyHoldingArt(a, root) {
   await action('show')
   const { live } = await ack('schema 1 holding')
   assert(live.visible && live.revision === 3 && !('season' in live))
-  await w.getByRole('button', { name: '画面对比' }).click()
-  for (const screen of [page, w.locator('.screens.compare .screen[title="当前输出版本"]')]) {
+  const program = w.locator('[data-monitor=program]')
+  for (const screen of [page, program]) {
     const holding = screen.locator('.custom-brand .holding-screen')
     await holding.waitFor()
     assert.doesNotMatch(await holding.innerText(), /CSPL|S15/)
   }
-  await w.getByRole('button', { name: '单屏' }).click()
   await page.evaluate(async () => {
     const image = new Image()
     image.src = '/assets/teal.png'
@@ -201,12 +201,44 @@ export async function verifyHoldingArt(a, root) {
   }]
   const saved = await call('studio', { studio, revision }, 'PUT')
   await action('break')
-  await ack('holding video')
+  const firstVideo = await ack('holding video')
   await page.waitForFunction(() => document.querySelector('#holding-video-host video')?.currentTime > 0.1)
   await output('holding-video', 'video')
+  await until(async () => {
+    const { media, videoUrl } = await a.monitor()
+    return media?.channels.video?.id === 'red' && videoUrl === '/assets/videos/red.webm'
+  }, '核对输出页当前视频与实时窗素材')
+  for (const pane of [program]) {
+    await until(async () => pane.locator('#holding-video-host video').evaluateAll(nodes =>
+      nodes.length === 1 && nodes[0].muted && !nodes[0].paused && nodes[0].currentTime > 0.1),
+    '实时画面应静音跟播中场视频')
+  }
+  assert.equal(await w.locator('[data-monitor=preview] video').count(), 0)
+  // This eight-second clip repeats with the same ID. Position alone can move
+  // through seeks on a paused monitor, so verify continuous playback as well.
+  for (const cycle of [2, 3]) {
+    await page.waitForFunction(() => document.querySelector('#holding-video-host video')?.currentTime > 6, null, { timeout: 12000 })
+    await page.waitForFunction(() => document.querySelector('#holding-video-host video')?.currentTime < 2, null, { timeout: 5000 })
+    const times = await until(async () => {
+      const [output, ...mirrors] = await Promise.all([page, program].map(pane =>
+        pane.locator('#holding-video-host video').evaluateAll(nodes => {
+          const video = nodes[0]
+          if (nodes.length === 1 && !video.paused && !video.ended) return { time: video.currentTime, muted: video.muted }
+        })))
+      if (!output || output.time < 0.5 || output.time > 3) return
+      if (mirrors.every(m => m?.muted && Math.abs(m.time - output.time) < 0.75)) return { output, mirrors }
+    }, '中场视频循环跟播 ' + cycle, 4000)
+    const current = await ack('holding video cycle ' + cycle)
+    assert.equal(current.signal, firstVideo.signal)
+    assert.equal(current.live.revision, firstVideo.live.revision)
+    assert.equal(current.media?.channels.video?.id, 'red')
+    await log('holding-video-cycle', { cycle, ...times, signal: current.signal, revision: current.live.revision })
+  }
   await capture('default')
   await call('mixer', { action: 'stop:video', revision: saved.revision, epoch: saved.epoch })
   await page.locator('#holding-video-host video').waitFor({ state: 'detached' })
+  await program.locator('video').waitFor({ state: 'detached' })
+  assert.equal((await a.monitor()).videoUrl, undefined)
   await output('holding-stopped', 'default')
   await action('emergency')
 }

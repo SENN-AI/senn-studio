@@ -17,6 +17,13 @@ const team = (t) =>
 const validBrand = (brand) =>
   brand &&
   typeof brand.custom === 'boolean' &&
+  (brand.s16 === undefined || (typeof brand.s16 === 'boolean' && !(brand.s16 && brand.custom))) &&
+  (brand.print === undefined || (brand.print && typeof brand.print === 'object' && !Array.isArray(brand.print) &&
+    optionalText(brand.print.mark) &&
+    ['openingArt', 'breakArt', 'endingArt'].every(k => optionalText(brand.print[k])) &&
+    [undefined, '回望', '仰望', '集结'].includes(brand.print.poster) &&
+    [undefined, true, false].includes(brand.print.scores) &&
+    [undefined, 'event', 'none', 'season'].includes(brand.print.sponsors))) &&
   ['accent', 'logo', 'background', 'opening', 'ending', 'announcement', 'zero'].every((k) => text(brand[k]))
 /** @type {(m: any) => boolean} */
 const match = (m) => text(m?.id) && team(m.teamA) && team(m.teamB)
@@ -51,12 +58,14 @@ function validHolding(holding) {
       holding?.matches,
       (m) =>
         match(m) &&
-        text(m.timeLabel) &&
+        text(m.timeLabel) && optionalText(m.bestOf) &&
+        [undefined, true, false].includes(m.showScore) &&
         text(m.status) &&
         Number.isInteger(m.scoreA) &&
         Number.isInteger(m.scoreB),
     ) &&
     [1, 2, 3, 4].includes(holding.matchCount) &&
+    [holding.dayTotal, holding.dayFinished].every(n => n === undefined || (Number.isSafeInteger(n) && n >= 0)) &&
     Number.isInteger(holding.countdownDurationSeconds) &&
     typeof holding.videoAudioEnabled === 'boolean' &&
     holding.matches.length === 4 &&

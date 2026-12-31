@@ -15,6 +15,8 @@ import { createMediaConfig, tracks, type Channel, type MediaConfig, type Track }
 import { createBroadcastConfig, type BroadcastConfig } from '../broadcast/model'
 import {
   createDefaultHoldingConfig,
+  FIRST_MATCH_COUNTDOWN,
+  holdingFocus,
   createDefaultAudioCueState,
   type GraphicState,
   type GraphicDraft,
@@ -25,6 +27,16 @@ import { checkReadiness } from '../shared/draft-validation.mjs'
 export type Card = 'opening' | 'ending' | 'announcement'
 export type Brand = {
   custom: boolean
+  s16?: boolean
+  print?: {
+    mark?: string
+    poster?: '回望' | '仰望' | '集结'
+    openingArt?: string
+    breakArt?: string
+    endingArt?: string
+    scores?: boolean
+    sponsors?: 'event' | 'none' | 'season'
+  }
   accent: string
   logo: string
   background: string
@@ -65,12 +77,17 @@ export const captions: Record<string, string> = {
   announcement: '临时公告',
 }
 export function outputLabel(live: Scene): string {
-  const title = captions[live.card || live.template] ?? '播出画面'
-  if (live.card) return [title, live.season].filter(Boolean).join(' · ')
+  const title = live.brand?.s16 && !live.card && live.template === 'holding'
+    ? live.brand.print?.poster ?? '回望' : captions[live.card || live.template] ?? '播出画面'
+  if (live.card) {
+    const focus = live.brand?.s16 && live.card === 'opening' ? holdingFocus(live.holding, true) : undefined
+    const pair = focus && focus.teamA.name + ' vs ' + focus.teamB.name
+    return [title, live.season, pair, focus?.timeLabel].filter(Boolean).join(' · ')
+  }
   if (live.template === 'today')
     return [title, live.dateLabel, live.todayMatchCount + ' 场'].filter(Boolean).join(' · ')
   if (live.template === 'holding') {
-    const first = live.holding.matches[0]
+    const first = holdingFocus(live.holding, live.brand?.s16)
     const pair = first && first.teamA.name + ' vs ' + first.teamB.name
     return [title, pair, first?.timeLabel, live.holding.stageLabel].filter(Boolean).join(' · ')
   }
@@ -80,8 +97,10 @@ export function outputLabel(live: Scene): string {
 
 export function differentOutput(live: Scene, prepared: Scene): boolean {
   if (live.eventId !== prepared.eventId) return true
-  if (live.card) return false
-  if (live.template === 'holding') {
+  if (live.card && !live.brand?.s16) return false
+  if (live.card || live.template === 'holding') {
+    if (live.brand?.s16 && live.card !== 'ending' &&
+      holdingFocus(live.holding, true)?.id !== holdingFocus(prepared.holding, true)?.id) return true
     const list = (value: Scene) =>
       value.holding.matches.slice(0, value.holding.matchCount).map((m) => [m.id, m.timeLabel, m.teamA.name, m.teamB.name])
     return JSON.stringify(list(live)) !== JSON.stringify(list(prepared))
@@ -104,6 +123,23 @@ export const scenes: Record<string, GraphicDraft['template']> = {
   ending: 'matchup',
   announcement: 'matchup',
 }
+// These are local preview keys. Only the existing break action goes to the broadcast planner.
+export const posters = { lookback: '回望', upward: '仰望', rally: '集结' } as const
+export const holdingChoices: Record<string, string> = {
+  opening: '赛事即将开始', ...posters, ending: '感谢观看',
+}
+export function isPosterPreview(key: unknown): key is keyof typeof posters {
+  return typeof key === 'string' && Object.hasOwn(posters, key)
+}
+export function defaultPoster(brand: Brand) {
+  return Object.keys(posters).find(key => isPosterPreview(key) && posters[key] === brand.print?.poster) ?? 'lookback'
+}
+export function previewScene(brand: Brand, requested: string, empty = false) {
+  if (empty && (!brand.s16 || (requested !== 'break' && !Object.hasOwn(holdingChoices, requested)))) return 'opening'
+  if (!brand.s16 && isPosterPreview(requested)) return 'break'
+  return brand.s16 && requested === 'announcement' ? 'break' : requested
+}
+
 export function profileFor(event: SeasonEvent): Profile {
   return event.profile as Profile
 }
@@ -198,6 +234,15 @@ export function initProfile(
     },
   }
 }
+function newProfile(base: GraphicDraft) {
+  const settings = initProfile({ ...base, holding: createDefaultHoldingConfig(), bp: { ...base.bp, audio: { tracks: [] } } }, false)
+  settings.brand.s16 = true
+  settings.brand.print = { sponsors: 'season' }
+  settings.holding.announcements = []
+  settings.holding.countdownLabel = '距比赛继续'
+  return settings
+}
+
 export function addProfiles(book: SeasonBook, base: GraphicDraft): SeasonBook {
   return {
     ...book,
@@ -206,18 +251,16 @@ export function addProfiles(book: SeasonBook, base: GraphicDraft): SeasonBook {
         ? e
         : {
             ...e,
-            profile: initProfile(
-              { ...base, holding: createDefaultHoldingConfig(), bp: { ...base.bp, audio: { tracks: [] } } },
-              true,
-            ),
+            profile: newProfile(base),
           },
     ),
   }
 }
-export function migrate(state: GraphicState): Studio {
+export function migrate(state: GraphicState, freshLibrary = false): Studio {
   const book = createBook(state.draft, state.library)
   const event = activeEvent(book)
-  event.profile = initProfile(state.draft, false, state.audioCues)
+  if (freshLibrary) event.season = 'S16'
+  event.profile = freshLibrary ? newProfile(state.draft) : initProfile(state.draft, false, state.audioCues)
   return {
     book,
     library: state.library,
@@ -225,13 +268,41 @@ export function migrate(state: GraphicState): Studio {
     catalog: [...Object.values(profileFor(event).media.playlists).flat(), ...profileFor(event).media.videos],
   }
 }
-export function scene(studio: Studio, base: GraphicDraft, action: string): Scene {
+export function scene(studio: Studio, base: GraphicDraft, requested: string): Scene {
+  const action = isPosterPreview(requested) ? 'break' : requested
   const event = activeEvent(studio.book)
   const settings = matchProfile(studio)
   const item = event.matches.find((m) => m.id === event.currentId)
   const next = projectDraft(studio.book, { ...base, holding: settings.holding }, studio.library)
   const holding = settings.manual ? structuredClone(settings.holding) : next.holding
-  if (!settings.manual) {
+  if (settings.brand.s16) {
+    // Follow the chosen page, including finished games. A manually pinned list
+    // keeps its order but refreshes results and teams from the same event.
+    const { date, matches: page } = schedulePage(event)
+    if (!settings.manual && action === 'ending') {
+      const day = event.matches.filter(m => !m.disposition && m.date === date)
+      holding.dayTotal = day.length
+      holding.dayFinished = day.filter(m => m.status === 'finished').length
+    }
+    holding.matches = holding.matches.map((row, i) => {
+      const game = settings.manual ? event.matches.find(m => m.id === row.id && !m.disposition) : page[i]
+      if (!game) return { ...row, enabled: false, status: 'upcoming', timeLabel: '待定',
+        teamA: { id: 'empty-a', name: '待定 A' }, teamB: { id: 'empty-b', name: '待定 B' } }
+      const { id, teamA, teamB, time, bestOf, status } = game
+      const score = settings.brand.print?.scores && status === 'finished' && typeof game.score === 'string'
+        ? /^(\d{1,2})\s*[:：-]\s*(\d{1,2})$/.exec(game.score.trim()) : null
+      return { id, teamA, teamB, enabled: true, timeLabel: time || '待定', status, bestOf,
+        scoreA: Number(score?.[1] ?? 0), scoreB: Number(score?.[2] ?? 0), showScore: !!score }
+    })
+    if (action === 'opening') {
+      // A pinned page or a manual lineup need not start at the beginning of the day.
+      const day = ordered(event.matches.filter(m => !m.disposition && m.date === date))
+      const focus = holdingFocus(holding, true)
+      const first = !settings.manual && !!date && !!focus && day[0]?.id === focus.id &&
+        day.every(m => m.status === 'upcoming' && !!m.time)
+      holding.countdownLabel = first ? FIRST_MATCH_COUNTDOWN : '距比赛开始'
+    }
+  } else if (!settings.manual) {
     const matches = ordered(event.matches)
     const index = matches.findIndex((m) => m.id === event.currentId)
     const future = matches
@@ -269,12 +340,57 @@ export function scene(studio: Studio, base: GraphicDraft, action: string): Scene
   if (template !== 'bp' && item?.bpFirst === 'teamB' && next.bp.maps[0]?.name)
     [next.match.teamA, next.match.teamB] = [next.match.teamB, next.match.teamA]
   const synced = syncDraftWithLibrary({ ...next, holding }, studio.library)
-  return { ...synced, template, card, brand: settings.brand, eventId: event.id, temporary: item?.temporary }
+  if (settings.brand.s16) {
+    // Translate inherited defaults only in the output snapshot, never in the event library.
+    if (synced.season === 'CSPL S15') synced.season = 'CSPL S16'
+    synced.holding.announcements = synced.holding.announcements.map((line) =>
+      line === '感谢观看 CSPL S15' ? '感谢观看 CSPL S16' : line,
+    )
+    const sponsors = settings.brand.print?.sponsors
+    if (sponsors === 'none' || sponsors === 'season') {
+      synced.holding.sponsors = synced.holding.sponsors.map(({ id }) => ({ id, logo: '' }))
+      synced.holding.sponsorTitle = ''
+    }
+  }
+  // Archive selection never erases the operator's custom logo, colour or background.
+  let brand = settings.brand.s16 === false && !settings.brand.custom
+    ? { ...settings.brand, logo: '', background: '', accent: '#ff5a00' } : settings.brand
+  // A replacement belongs to the configured poster. Previewing another one must neither
+  // cover that poster with the replacement nor overwrite any saved event settings.
+  if (brand.s16 && isPosterPreview(requested) && requested !== defaultPoster(brand)) {
+    const print = { ...brand.print, poster: posters[requested] }
+    delete print.breakArt
+    brand = { ...brand, print }
+  }
+  if (brand.s16 === false && !brand.custom && synced.season === 'CSPL S16') synced.season = 'CSPL S15'
+  return { ...synced, template, card, brand, eventId: event.id, temporary: item?.temporary }
 }
 export function validateScene(data: Scene, exists: (s: string) => boolean) {
+  const warnings: { message: string }[] = []
+  const cardErrors: string[] = []
+  if (data.brand?.s16) {
+    const art = data.brand.print
+    const poster = data.card || data.template === 'holding'
+    const wall = data.card === 'opening' ? art?.openingArt : data.card === 'ending' ? art?.endingArt : art?.breakArt
+    if (art?.mark && !exists(art.mark)) warnings.push({ message: '赛事标志引用文件缺失' })
+    if (poster && wall && !exists(wall)) warnings.push({ message: '挂机底图引用文件缺失' })
+    if (poster && data.holding.sponsors.some(s => s.logo && !exists(s.logo)))
+      warnings.push({ message: '赞助商标志引用文件缺失' })
+    if (data.card) {
+      // Event cards share the visible rows with the break, not the video or timer controls.
+      const rows = checkReadiness(data, 'holding', exists)
+      const visible = (issue: { path: string }) => {
+        const row = /^holding\.matches\.(\d+)\./.exec(issue.path)
+        return row && data.holding.matches[Number(row[1])]?.enabled
+      }
+      const title = captions[data.card]
+      for (const issue of rows.issues.filter(visible)) cardErrors.push(issue.message.replace('中场', title))
+      for (const issue of rows.warnings.filter(visible)) warnings.push({ message: issue.message.replace('中场', title) })
+    }
+  }
   if (data.card) {
-    const errors = data.brand[data.card].trim() && data.season.trim() ? [] : ['请补全赛事名称与画面文案']
-    return { valid: !errors.length, errors, warnings: [] as { message: string }[] }
+    if (!data.brand[data.card].trim() || !data.season.trim()) cardErrors.unshift('请补全赛事名称与画面文案')
+    return { valid: !cardErrors.length, errors: cardErrors, warnings }
   }
   const temp = data.temporary && !data.match.time
   const input = temp ? { ...data, match: { ...data.match, time: '00:00' } } : data
@@ -282,7 +398,7 @@ export function validateScene(data: Scene, exists: (s: string) => boolean) {
   const errors = result.errors.map((message) => message.replaceAll('挂机图', '中场画面'))
   if (data.template === 'bp' && !data.bp.maps[0]?.name)
     return { ...result, valid: false, errors: ['请先为本场导入完整 BP，并核对赛事七图池'] }
-  return { ...result, errors }
+  return { ...result, errors, warnings: [...result.warnings, ...warnings] }
 }
 
 export const ALL_CANCELLED_TODAY_ERROR = '当前赛事全部场次已取消，没有可播赛程，请到「赛程」核实安排'

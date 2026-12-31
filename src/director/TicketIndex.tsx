@@ -10,7 +10,7 @@ type Props<Key extends string> = {
   filter?: boolean
 }
 
-/** Categories change the displayed collection. Section links scroll a single document. */
+/** Categories change the displayed collection. Section links select a settings panel without discarding other drafts. */
 export function TicketIndex<Key extends string>({ title, items, active, onSelect, filter }: Props<Key>) {
   return (
     <nav className="page-index" aria-label={title + (filter ? '分类' : '分区')}>

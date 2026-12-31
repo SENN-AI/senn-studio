@@ -146,6 +146,16 @@ describe('单工作台与播出控制', () => {
       expect(tools).not.toContain('编辑场次')
     } finally { vi.unstubAllGlobals() }
   })
+  it.each([1, 2, 3])('素材库同页有 %i 首暂停曲时，仅多行提供拖动排序', count => {
+    const panel = makeMixer(makeSnapshot())
+    panel.config.playlists.pause = Array.from({ length: count }, (_, i) => ({
+      id: String(i), name: '暂停 ' + i, url: '/assets/' + i + '.wav',
+    }))
+    const html = renderToStaticMarkup(createElement(MediaPanel, panel))
+    const handles = [...html.matchAll(/class="cspl-media-handle"[^>]*draggable="(true|false)"/g)]
+    expect(handles.map(handle => handle[1])).toEqual(Array(count).fill(String(count > 1)))
+  })
+
   it.each(['holding', 'video'] as const)('素材库 %s 的中场声源与桌面验收同序且单选', kind => {
     const panel = makeMixer(makeSnapshot(false, true))
     for (const [index, holdingSource] of (['music', 'video', 'silent'] as const).entries()) {

@@ -56,7 +56,7 @@ function useImportReview(event: SeasonEvent, library: LibraryState, active: bool
   return { stamp, stale: active && stamp !== reviewed, refresh: () => confirm(stamp) };
 }
 
-export function ScheduleImport({ event, library, date, apply, cancel }: Props) {
+export function ScheduleImport({ event, library, date, apply, cancel, undoDraft }: Props & { undoDraft?: () => void }) {
   const [source, setSource] = useState('');
   const review = useImportReview(event, library, !!source.trim());
   const [fallback, setFallback] = useState(date);
@@ -161,6 +161,7 @@ export function ScheduleImport({ event, library, date, apply, cancel }: Props) {
 
   return <section className="ss-surface ss-stack" data-unsaved={reading || !!source.trim()} data-entry="schedule">
     <div className="ss-bar"><h3>导入赛程</h3>
+      {undoDraft && <button disabled={reading} onClick={undoDraft} title="撤销上一步草稿，保留粘贴的赛程">撤销草稿</button>}
       <button className="ss-end" onClick={cancel}>返回</button>
       <button className="ss-primary" disabled={reading || review.stale || !preview?.next || !(additions + updates)} onClick={commit}>合并 {additions + updates} 场</button>
     </div>

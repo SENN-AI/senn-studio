@@ -282,6 +282,16 @@ describe('赛事工作区和草稿投影', () => {
 });
 
 describe('赛程预检、差异和原子合并', () => {
+  it('导入赛程只在提供同赛事草稿撤销时显示弹窗内的撤销入口', () => {
+    const { event, library } = setup();
+    const unexpected = () => { throw Error('渲染不能触发草稿操作'); };
+    const render = (undoDraft?: () => void) => renderToStaticMarkup(createElement(ScheduleImport, {
+      event, library, date: day, apply: unexpected, cancel: unexpected, undoDraft,
+    }));
+    expect(render()).not.toContain('撤销草稿');
+    expect(render(unexpected)).toMatch(/<button[^>]*>撤销草稿<\/button>/);
+  });
+
   it('未选默认日期时，照着导入赛程输入框的示例也能预览两场', () => {
     const { event, library } = setup();
     const html = renderToStaticMarkup(createElement(ScheduleImport, {

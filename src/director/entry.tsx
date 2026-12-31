@@ -532,6 +532,7 @@ function App({ session }: { session?: WindowSession }) {
             <div style={{ display: 'contents' }} inert={c.importing}>
               <ImportPanel
                 key={importSession.current}
+                undoDraft={importMode === 'schedule' && c.undoCount && !c.undoChangesEvent && !c.importing ? c.reverse : undefined}
                 event={event}
                 library={studio.library}
                 date={

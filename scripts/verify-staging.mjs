@@ -60,7 +60,7 @@ export async function verifySyncedOutput(startScenario) {
     changed.studio.book.activeId = other.id
     await save(changed)
     await w.locator('.inline-message').filter({ hasText: '另一个窗口切换了赛事' }).waitFor()
-    await click('撤销')
+    await w.getByRole('dialog', { name: '导入赛程' }).getByRole('button', { name: '撤销草稿' }).click()
     await until(async () => (await first()).note === event.matches[0].note, '仅撤销原赛事备注')
     await w.locator('.save-label[data-saving=false] .schedule-pending').waitFor()
     assert.equal(await input.inputValue(), text)

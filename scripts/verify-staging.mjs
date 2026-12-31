@@ -29,10 +29,20 @@ export async function verifySyncedOutput(startScenario) {
     await action('bp', { hidden: true })
     await action('next')
     const synced = (await monitor()).live
+    assert.equal(synced.visible, false)
+    assert.equal(synced.template, 'bp')
+    assert.equal(synced.match.id, event.matches[0].id)
+    const display = (action) => raw('action', {
+      action, payload: { synced: true, liveRevision: synced.revision, liveVisible: false },
+    })
     for (const key of ['show', 'replay']) {
       const mapped = await raw('action', { action: key })
       assert.equal(mapped.status, 409)
       assert(mapped.data.warnings.some((line) => line.includes('结束')))
+      assert.deepEqual((await monitor()).live, synced)
+      const crossMatch = await display(key)
+      assert.equal(crossMatch.status, 409)
+      assert(crossMatch.data.warnings.some((line) => line.includes('只恢复已同步的内容')))
       assert.deepEqual((await monitor()).live, synced)
     }
     const prompt = w.getByRole('alertdialog')
@@ -41,10 +51,24 @@ export async function verifySyncedOutput(startScenario) {
     assert.equal(await w.getByRole('button', { name: '输出', exact: true }).count(), 1)
     next.studio.book.events[0].currentId = event.matches[0].id
     await save(next)
-    await action('bp')
+    // Native display must not run the mapped ending or need another confirmation on the original match.
+    assert.equal((await display('show')).status, 200)
     await until(async () => (await monitor()).live.visible, '仅显示已同步的 BP')
-    assert.equal((await monitor()).live.revision, synced.revision)
-    assert.equal((await monitor()).live.template, 'bp')
+    const shown = (await monitor()).live
+    assert.equal(shown.revision, synced.revision)
+    assert.equal(shown.template, 'bp')
+    assert.deepEqual(shown.match, synced.match)
+    assert.deepEqual(shown.bp, synced.bp)
+    assert.equal(shown.bpPlayback.runId, synced.bpPlayback.runId + 1)
+    // Taking the hidden draft again is a separate publication, even for the same match.
+    await action('hide')
+    assert(!(await monitor()).live.visible)
+    await action('bp')
+    const retaken = await monitor()
+    assert(retaken.live.visible)
+    assert.equal(retaken.live.template, 'bp')
+    assert.equal(retaken.live.revision, synced.revision + 1)
+    assert.equal(retaken.previous, synced.revision)
     await w.locator('.flight-actions').getByRole('button', { name: '急停：隐藏本软件画面、关掉本软件所有声音并中断 BP 和动作', exact: true }).click()
     await until(async () => !(await monitor()).live.visible, '恢复后底栏急停隐藏 BP')
     await click('编辑场次')
@@ -70,7 +94,10 @@ export async function verifySyncedOutput(startScenario) {
     await click('设置')
     await until(async () => (await w.getByLabel('赛事与赛季').inputValue()) === other.id, '放弃输入后载入另一赛事')
     assert(!(await monitor()).live.visible)
-    await log('synced-output', { preserveEditor: true, nativeDisplay: true, corruptFormat: true })
+    await log('synced-output', {
+      preserveEditor: true, nativeDisplay: true, corruptFormat: true,
+      synced: synced.revision, shown: shown.revision, retaken: retaken.live.revision,
+    })
   })
 }
 
